@@ -109,3 +109,13 @@ fixed thresholds → width in µm).
   classification (per-class BCE) and segmentation (multi-label focal) loss."
   It would be wrong to say the seg head was trained by the NGA finetune,
   and equally wrong to say the bundle's segmentation is untrained.
+
+## Distribution copies of the checkpoints
+
+The checkpoint copies distributed with this bundle differ from the training-time
+artifacts in three documented ways: (1) the `args` namespace has origin file paths
+redacted and the `finetune` base-checkpoint field removed (lineage is described in
+this document instead); (2) the optimizer and loss-scaler states are stripped
+(inference never uses them); (3) the decoder head carries the per-fold fitted
+segmentation weights described above, replacing the training-time random-init head.
+Model tensors other than the decoder head are untouched.
