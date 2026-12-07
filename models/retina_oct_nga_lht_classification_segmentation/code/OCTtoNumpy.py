@@ -1,6 +1,5 @@
 """
-Based on the volReader.py from uw-biomedical-ml/detectron2-rpd-yb:
-https://github.com/uw-biomedical-ml/detectron2-rpd-yb
+Based on : https://github.com/uw-biomedical-ml/detectron2-rpd-yb/blob/cb0693f39c9db946354f0b7b4daa38de27aba7d6/detectron2-rpd-pkg/src/detectron2-rpd/datasets/volReader.py
 
 """
 
@@ -12,7 +11,7 @@ from collections import OrderedDict
 import numpy as np
 
 
-class VolFile:
+class volFile:
     def __init__(self, filename):
         """
         Parses Heyex Spectralis *.vol files.
@@ -21,10 +20,10 @@ class VolFile:
             filename (str): Path to vol file
 
         Returns:
-            VolFile class
+            volFile class
 
         """
-        self._parse_vol_file(filename)
+        self.__parseVolFile(filename)
 
     @property
     def oct(self):
@@ -62,21 +61,21 @@ class VolFile:
         wf = self.wholefile
         grid = []
         for bi in range(len(wf["slice-headers"])):
-            bscan_head = wf["slice-headers"][bi]
-            x_0 = int(bscan_head["startX"] / wf["header"]["scaleXSlo"])
-            x_1 = int(bscan_head["endX"] / wf["header"]["scaleXSlo"])
-            y_0 = int(bscan_head["startY"] / wf["header"]["scaleYSlo"])
-            y_1 = int(bscan_head["endY"] / wf["header"]["scaleYSlo"])
+            bscanHead = wf["slice-headers"][bi]
+            x_0 = int(bscanHead["startX"] / wf["header"]["scaleXSlo"])
+            x_1 = int(bscanHead["endX"] / wf["header"]["scaleXSlo"])
+            y_0 = int(bscanHead["startY"] / wf["header"]["scaleYSlo"])
+            y_1 = int(bscanHead["endY"] / wf["header"]["scaleYSlo"])
             grid.append([x_0, y_0, x_1, y_1])
         return grid
 
-    def render_irslo(self, filename, render_grid=False):
+    def renderIRslo(self, filename, renderGrid=False):
         """
         Renders IR SLO image as a PNG file and optionally overlays grid of B scans
 
         Args:
             filename (str): filename to save IR SLO image
-            render_grid (bool): True will render red lines for the location of the B scans.
+            renderGrid (bool): True will render red lines for the location of the B scans.
 
         Returns:
             None
@@ -86,7 +85,7 @@ class VolFile:
 
         wf = self.wholefile
         a = np.copy(wf["sloImage"])
-        if render_grid:
+        if renderGrid:
             a = np.stack((a,) * 3, axis=-1)
             a = Image.fromarray(a)
             draw = ImageDraw.Draw(a)
@@ -97,14 +96,14 @@ class VolFile:
         else:
             Image.fromarray(a).save(filename)
 
-    def render_oct_scans(self, filepre="oct", render_seg=False):
+    def renderOCTscans(self, filepre="oct", renderSeg=False):
         """
         Renders OCT images a PNG file and optionally overlays segmentation lines
         Also creates a CSV file of vol file features.
 
         Args:
             filepre (str): filename prefix. OCT Images will be named as "<prefix>_001.png"
-            render_seg (bool): True will render colored lines for the segmentation of the RPE, ILM, and NFL on the B scans.
+            renderSeg (bool): True will render colored lines for the segmentation of the RPE, ILM, and NFL on the B scans.
 
         Returns:
             None
@@ -115,15 +114,15 @@ class VolFile:
         wf = self.wholefile
         for i in range(wf["cScan"].shape[0]):
             a = np.copy(wf["cScan"][i])
-            if render_seg:
+            if renderSeg:
                 a = np.stack((a,) * 3, axis=-1)
                 for li in range(wf["segmentations"].shape[0]):
                     for x in range(wf["segmentations"].shape[2]):
                         a[int(wf["segmentations"][li, i, x]), x, li] = 255
 
-            Image.fromarray(a).save(f"{filepre}_{i:03d}.png")
+            Image.fromarray(a).save("%s_%03d.png" % (filepre, i))
 
-    def _parse_vol_file(self, fn, parse_seg=False):
+    def __parseVolFile(self, fn, parseSeg=False):
         wholefile = OrderedDict()
         decode_hex = codecs.getdecoder("hex_codec")
         with open(fn, "rb") as fin:
@@ -176,61 +175,61 @@ class VolFile:
 
             wholefile["header"] = header
             fin.seek(2048)
-            raw = array.array("B")
-            raw.frombytes(fin.read(header["sizeXSlo"] * header["sizeYSlo"]))
-            raw = np.array(raw).astype("uint8").reshape((header["sizeXSlo"], header["sizeYSlo"]))
-            wholefile["sloImage"] = raw
+            U = array.array("B")
+            U.frombytes(fin.read(header["sizeXSlo"] * header["sizeYSlo"]))
+            U = np.array(U).astype("uint8").reshape((header["sizeXSlo"], header["sizeYSlo"]))
+            wholefile["sloImage"] = U
 
-            slo_offset = 2048 + header["sizeXSlo"] * header["sizeYSlo"]
-            oct_offset = header["BscanHdrSize"] + header["octSizeX"] * header["octSizeZ"] * 4
+            sloOffset = 2048 + header["sizeXSlo"] * header["sizeYSlo"]
+            octOffset = header["BscanHdrSize"] + header["octSizeX"] * header["octSizeZ"] * 4
             bscans = []
             bscanheaders = []
             bscanqualities = []
-            if parse_seg:
+            if parseSeg:
                 segmentations = None
             for i in range(header["numBscan"]):
-                fin.seek(16 + slo_offset + i * oct_offset)
-                bscan_head = OrderedDict()
-                bscan_head["startX"] = struct.unpack("d", fin.read(8))[0]
-                bscan_head["startY"] = struct.unpack("d", fin.read(8))[0]
-                bscan_head["endX"] = struct.unpack("d", fin.read(8))[0]
-                bscan_head["endY"] = struct.unpack("d", fin.read(8))[0]
-                bscan_head["numSeg"] = struct.unpack("I", fin.read(4))[0]
-                bscan_head["offSeg"] = struct.unpack("I", fin.read(4))[0]
-                bscan_head["quality"] = struct.unpack("f", fin.read(4))[0]
-                bscan_head["shift"] = struct.unpack("I", fin.read(4))[0]
-                bscanheaders.append(bscan_head)
-                bscanqualities.append(bscan_head["quality"])
+                fin.seek(16 + sloOffset + i * octOffset)
+                bscanHead = OrderedDict()
+                bscanHead["startX"] = struct.unpack("d", fin.read(8))[0]
+                bscanHead["startY"] = struct.unpack("d", fin.read(8))[0]
+                bscanHead["endX"] = struct.unpack("d", fin.read(8))[0]
+                bscanHead["endY"] = struct.unpack("d", fin.read(8))[0]
+                bscanHead["numSeg"] = struct.unpack("I", fin.read(4))[0]
+                bscanHead["offSeg"] = struct.unpack("I", fin.read(4))[0]
+                bscanHead["quality"] = struct.unpack("f", fin.read(4))[0]
+                bscanHead["shift"] = struct.unpack("I", fin.read(4))[0]
+                bscanheaders.append(bscanHead)
+                bscanqualities.append(bscanHead["quality"])
 
                 # extract OCT B scan data
-                fin.seek(header["BscanHdrSize"] + slo_offset + i * oct_offset)
-                raw = array.array("f")
-                raw.frombytes(fin.read(4 * header["octSizeX"] * header["octSizeZ"]))
-                raw = np.array(raw).reshape((header["octSizeZ"], header["octSizeX"]))
+                fin.seek(header["BscanHdrSize"] + sloOffset + i * octOffset)
+                U = array.array("f")
+                U.frombytes(fin.read(4 * header["octSizeX"] * header["octSizeZ"]))
+                U = np.array(U).reshape((header["octSizeZ"], header["octSizeX"]))
                 # remove out of boundary
                 v = struct.unpack("f", decode_hex("FFFF7F7F")[0])
-                raw[raw == v] = 0
+                U[U == v] = 0
                 # log normalize
-                raw = np.log(10000 * raw + 1)
-                raw = (255.0 * (np.clip(raw, 0, np.max(raw)) / np.max(raw))).astype("uint8")
-                bscans.append(raw)
-                if parse_seg:
+                U = np.log(10000 * U + 1)
+                U = (255.0 * (np.clip(U, 0, np.max(U)) / np.max(U))).astype("uint8")
+                bscans.append(U)
+                if parseSeg:
                     # extract OCT segmentations data
-                    fin.seek(256 + slo_offset + i * oct_offset)
-                    raw = array.array("f")
-                    raw.frombytes(fin.read(4 * header["octSizeX"] * bscan_head["numSeg"]))
-                    raw = np.array(raw)
-                    print(raw.shape)
-                    raw[raw == v] = 0.0
+                    fin.seek(256 + sloOffset + i * octOffset)
+                    U = array.array("f")
+                    U.frombytes(fin.read(4 * header["octSizeX"] * bscanHead["numSeg"]))
+                    U = np.array(U)
+                    print(U.shape)
+                    U[U == v] = 0.0
                     if segmentations is None:
                         segmentations = []
-                        for _j in range(bscan_head["numSeg"]):
+                        for j in range(bscanHead["numSeg"]):
                             segmentations.append([])
 
-                    for j in range(bscan_head["numSeg"]):
-                        segmentations[j].append(raw[j * header["octSizeX"] : (j + 1) * header["octSizeX"]].tolist())
+                    for j in range(bscanHead["numSeg"]):
+                        segmentations[j].append(U[j * header["octSizeX"] : (j + 1) * header["octSizeX"]].tolist())
             wholefile["cScan"] = np.array(bscans)
-            if parse_seg:
+            if parseSeg:
                 wholefile["segmentations"] = np.array(segmentations)
             wholefile["slice-headers"] = bscanheaders
             wholefile["average-quality"] = np.mean(bscanqualities)
@@ -238,7 +237,7 @@ class VolFile:
         import csv
         from pathlib import Path, PurePath
 
-        vol_features = [
+        volFeatures = [
             PurePath(fn).name,
             wholefile["header"]["version"].decode("utf-8").rstrip("\x00"),
             wholefile["header"]["numBscan"],
@@ -308,7 +307,7 @@ class VolFile:
                         "Average Quality",
                     ]
                 )
-        with open(output_csv, newline="") as file:
+        with open(output_csv, "r", newline="") as file:
             existing_vols = csv.reader(file)
             for vol in existing_vols:
                 if vol[0] == PurePath(fn).name:
@@ -319,10 +318,10 @@ class VolFile:
         with open(output_csv, "a", newline="") as file:
             print("Adding", PurePath(fn).name, "to vols.csv.")
             writer = csv.writer(file)
-            writer.writerow(vol_features)
+            writer.writerow(volFeatures)
 
     @property
-    def file_header(self):
+    def fileHeader(self):
         """
         Retrieve vol header fields
 
@@ -359,7 +358,7 @@ class VolFile:
         """
         return self.wholefile["header"]
 
-    def bscan_header(self, slicei):
+    def bScanHeader(self, slicei):
         """
         Retrieve the B Scan header information per slice.
 
@@ -379,7 +378,7 @@ class VolFile:
         """
         return self.wholefile["slice-headers"][slicei]
 
-    def save_grid(self, outfn):
+    def saveGrid(self, outfn):
         """
         Saves the grid coordinates mapping OCT Bscans to the IR SLO image to a text file. The text file
         will be a tab-delimited file with 5 columns: The bscan number, x_0, y_0, x_1, y_1 in pixel space
@@ -398,6 +397,5 @@ class VolFile:
             ri = 0
             for r in grid:
                 r = [ri] + r
-                row = "\t".join(map(str, r))
-                fout.write(f"{row}\n")
+                fout.write("%s\n" % "\t".join(map(str, r)))
                 ri += 1

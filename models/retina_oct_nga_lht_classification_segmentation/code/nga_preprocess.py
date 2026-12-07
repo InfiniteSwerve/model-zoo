@@ -2,7 +2,7 @@
 # Mirrors util/NGADataset.py NGAEvalDataset3D.__getitem__ + the eval transform
 # used by 5_fold_segmentation.py (INTERP_MODE="bilinear" -> FilterReshapeLargerSlices
 # in util/PatientDataset.py), exactly:
-#   1. VolFile(path).oct  -> (D, H=496, W=1024) uint8
+#   1. volFile(path).oct  -> (D, H=496, W=1024) uint8
 #   2. per-volume min-max normalize to [0, 1] float
 #   3. channel dim -> (1, D, H, W)
 #   4. slice handling to num_frames=48 (verbatim FilterReshapeLargerSlices):
@@ -16,7 +16,7 @@
 
 import torch
 import torch.nn.functional as F
-from util_shim.OCTtoNumpy import VolFile
+from OCTtoNumpy import volFile
 
 NUM_FRAMES = 48
 INPUT_SIZE = 256
@@ -24,7 +24,7 @@ INPUT_SIZE = 256
 
 def load_volume(path: str) -> torch.Tensor:
     """(D, H, W) raw uint8 OCT volume from a Heidelberg .vol file."""
-    return VolFile(path).oct
+    return volFile(path).oct
 
 
 def normalize_minmax(volume) -> torch.Tensor:
