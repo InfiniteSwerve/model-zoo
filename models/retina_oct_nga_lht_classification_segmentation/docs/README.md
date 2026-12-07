@@ -60,7 +60,8 @@ automatically from this repository's Hugging Face hosting on first use (requires
 `models/model_250/` and `models/model_125/`.
 
 ## USAGE
-Set the input volume and run the ensemble through either config:
+Run from the bundle directory (`models/retina_oct_nga_lht_classification_segmentation/`) and set the
+input volume, then run the ensemble through either config:
 
 ```bash
 export INPUT_VOL=/path/to/volume.vol
@@ -68,16 +69,19 @@ python -m monai.bundle run --config_file configs/inference.json           # mode
 python -m monai.bundle run --config_file configs/inference_model_125.json # model_125
 ```
 
+Both configs write to the same `eval/` directory under the same file names, so running one variant
+overwrites the other variant's outputs for the same volume; re-run a config to regenerate its
+outputs.
+
 The run writes two things:
 
-- **Classification**: per-fold sigmoid probabilities (one per fold), the per-fold boolean votes,
-  and the majority decision for each class (`nga`, `lht`), printed to stdout and saved to
-  `eval/<volume>_cls.json`. The decision rule is a majority vote: at least 3 of the 5 folds voting
-  positive at threshold 0.5.
-- **Localization maps**: a multi-page TIFF at `eval/<volume>_seg.tiff` with one page per B-scan
-  (48 pages of 256 x 256) and two channels (`nga`, `lht`), holding the ensemble segmentation
-  probability maps as uint8. Binarize at the paper's display cutoffs (nGA 0.20, LHT 0.17); values
-  below the cutoff are display-level noise, not absences.
+- **Classification**: per-fold sigmoid probabilities (one per fold) and the majority decision for
+  each class (`nga`, `lht`), printed to stdout. The decision rule is a majority vote: at least 3 of
+  the 5 folds voting positive at threshold 0.5.
+- **Localization maps**: a multi-page TIFF at `eval/<volume>_seg.tiff` with two channels (`nga`,
+  `lht`) of one page per B-scan -- 96 TIFF pages in total (2 x 48 pages of 256 x 256) -- holding
+  the ensemble segmentation probability maps as uint8. Binarize at the paper's display cutoffs
+  (nGA 0.20, LHT 0.17); values below the cutoff are display-level noise, not absences.
 
 If the fold weights are not present under `models/`, they are fetched automatically from this
 repository's Hugging Face hosting (requires `pip install huggingface_hub`).
@@ -104,9 +108,7 @@ under the bundle root (pass `--tiff` / `--out` to point elsewhere). It writes
   region on a qualifying B-scan, with pixel coordinates, the lateral width in um, and the class's
   max probability on that B-scan.
 - `profile.png`: the per-B-scan segmentation confidence for both classes with their cutoffs -- the
-  B-scans above a cutoff are the ones that get an overlay. When `<volume>_cls.json` from the
-  inference run sits next to the seg TIFF, the classification verdict per class (majority decision
-  and mean per-fold probability) is added to the profile title.
+  B-scans above a cutoff are the ones that get an overlay.
 
 Requires `matplotlib` and `scipy`.
 
