@@ -39,7 +39,7 @@ model_b: monai Resized trilinear of the whole volume to (48, 256, 256).
 Classification (model_a, pooled 5-fold validation, n=719): nGA AUC 0.987 / AUPRC 0.958; LHyperT AUC
 0.948 / AUPRC 0.926. These reproduce the paper's reported numbers from the shipped trunk checkpoints.
 Localization (fitted heads, per-slice AUC vs GT-positive slices, mean over folds): model_a nGA 0.980 /
-LHT 0.967; model_b nGA 0.975 / LHT 0.964. Segmentation maps back localization/visual outputs only.
+LHT 0.967; model_b nGA 0.975 / LHT 0.964. Segmentation maps are used only for localization and visual outputs.
 
 ## **Additional Usage Steps**
 Weights are hosted on Hugging Face: https://huggingface.co/InfiniteSwerve/retina_oct_nga_lht_classification_segmentation
