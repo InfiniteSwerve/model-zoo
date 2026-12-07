@@ -3,13 +3,18 @@
 Reads the ensemble segmentation TIFF written by the inference config
 (``eval/<volume>_seg.tiff``: channels [nga, lht], pages = B-scans) plus the
 input ``.vol`` file. For every B-scan whose probability meets the display
-cutoff, writes an overlay PNG to ``outputs/<volume>/bscan_<index>.png``: both
-classes drawn on the same B-scan -- nGA in green, LHT in red -- as bounding
-boxes generated from the thresholded probability maps.
+cutoff, writes an overlay PNG to ``outputs/<volume>/<mode>/bscan_<index>.png``
+(``<mode>`` is ``bbox`` or ``heatmap``, so the two modes never overwrite each
+other): both classes drawn on the same B-scan -- nGA in green, LHT in red --
+as bounding boxes generated from the thresholded probability maps.
+
+The mode-independent confidence profile is always written to
+``outputs/<volume>/profile.png``.
 
 Options: ``--heatmap`` renders probability heatmaps instead of bounding boxes
-(no boxes drawn); ``--grid`` additionally renders one multi-panel overview;
-``--no-bbox`` hides the boxes in bbox mode.
+(no boxes drawn); ``--grid`` additionally renders one multi-panel overview in
+the current mode's style (``<mode>/grid.png``); ``--no-bbox`` hides the boxes
+in bbox mode.
 
 Only matplotlib, numpy, tifffile and scipy are required (no GPU, no model
 weights).
@@ -19,6 +24,7 @@ import argparse
 import os
 
 import matplotlib
+
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import numpy as np  # noqa: E402
@@ -66,8 +72,9 @@ def render_slice(ax, bscan, class_probs, thresholds, args, overlay=True):
             box = largest_component_bbox(mask)
             if box:
                 x0, x1, y0, y1 = box
-                ax.add_patch(plt.Rectangle((x0, y0), x1 - x0 + 1, y1 - y0 + 1,
-                                           fill=False, edgecolor=color, linewidth=1.6))
+                ax.add_patch(
+                    plt.Rectangle((x0, y0), x1 - x0 + 1, y1 - y0 + 1, fill=False, edgecolor=color, linewidth=1.6)
+                )
                 title_bits.append(f"{name} {(x1 - x0 + 1) * 22.5:.0f} um")
     if title_bits:
         ax.set_title(", ".join(title_bits), fontsize=9)
@@ -78,21 +85,19 @@ def render_slice(ax, bscan, class_probs, thresholds, args, overlay=True):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--vol", required=True, help="input .vol used for inference")
-    ap.add_argument("--tiff", default=None,
-                    help="ensemble seg TIFF (default: eval/<vol-stem>_seg.tiff)")
-    ap.add_argument("--out", default="outputs",
-                    help="base output directory (default: outputs); per-B-scan PNGs "
-                         "land in <out>/<vol-stem>/")
+    ap.add_argument("--tiff", default=None, help="ensemble seg TIFF (default: eval/<vol-stem>_seg.tiff)")
+    ap.add_argument(
+        "--out",
+        default="outputs",
+        help="base output directory (default: outputs); overlays land in "
+        "<out>/<vol-stem>/<mode>/, the profile in <out>/<vol-stem>/",
+    )
     ap.add_argument("--threshold-nga", type=float, default=DISPLAY_CUTOFFS["nga"])
     ap.add_argument("--threshold-lht", type=float, default=DISPLAY_CUTOFFS["lht"])
-    ap.add_argument("--heatmap", action="store_true",
-                    help="render probability heatmaps instead of bounding boxes")
-    ap.add_argument("--no-bbox", action="store_true",
-                    help="hide the bounding boxes in bbox mode")
-    ap.add_argument("--grid", action="store_true",
-                    help="also render one multi-panel overview figure")
-    ap.add_argument("--slices", type=int, default=4,
-                    help="panels in the overview figure (default 4)")
+    ap.add_argument("--heatmap", action="store_true", help="render probability heatmaps instead of bounding boxes")
+    ap.add_argument("--no-bbox", action="store_true", help="hide the bounding boxes in bbox mode")
+    ap.add_argument("--grid", action="store_true", help="also render one multi-panel overview figure")
+    ap.add_argument("--slices", type=int, default=4, help="panels in the overview figure (default 4)")
     args = ap.parse_args()
 
     import nga_preprocess
@@ -105,31 +110,34 @@ def main():
     masks = [probs[c] > thresholds[c] for c in range(2)]
     bscans = nga_preprocess.preprocess_vol(args.vol)[0].numpy()  # (48, H, W) in [0, 1]
 
-    meets = masks[0].reshape(masks[0].shape[0], -1).any(axis=1) | \
-        masks[1].reshape(masks[1].shape[0], -1).any(axis=1)
+    meets = masks[0].reshape(masks[0].shape[0], -1).any(axis=1) | masks[1].reshape(masks[1].shape[0], -1).any(axis=1)
     qualifying = np.where(meets)[0]
 
     vol_dir = os.path.join(args.out, stem)
-    os.makedirs(vol_dir, exist_ok=True)
+    mode_dir = os.path.join(vol_dir, "heatmap" if args.heatmap else "bbox")
+    os.makedirs(mode_dir, exist_ok=True)
     for sl in qualifying:
         fig, axes = plt.subplots(1, 2, figsize=(9.6, 4.8))
-        render_slice(axes[0], bscans[sl], (probs[0][sl], probs[1][sl]), thresholds, args,
-                     overlay=False)
+        render_slice(axes[0], bscans[sl], (probs[0][sl], probs[1][sl]), thresholds, args, overlay=False)
         axes[0].set_title("B-scan", fontsize=9)
         render_slice(axes[1], bscans[sl], (probs[0][sl], probs[1][sl]), thresholds, args)
         axes[1].set_title("localization", fontsize=9)
         fig.tight_layout()
-        out_png = os.path.join(vol_dir, f"bscan_{sl:02d}.png")
+        out_png = os.path.join(mode_dir, f"bscan_{sl:02d}.png")
         fig.savefig(out_png, dpi=110)
         plt.close(fig)
-    print(f"{len(qualifying)} B-scans meet the threshold; overlays in {vol_dir}")
+    print(f"{len(qualifying)} B-scans meet the threshold; overlays in {mode_dir}")
 
     # per-B-scan confidence profile for both classes
     fig, ax = plt.subplots(figsize=(7.0, 3.6))
     for c, name in enumerate(CLASS_NAMES):
         color = "limegreen" if c == 0 else "red"
-        ax.plot(np.arange(probs.shape[1]), probs[c].max(axis=(1, 2)),
-                color=color, label=f"{name} (cutoff {thresholds[c]:.2f})")
+        ax.plot(
+            np.arange(probs.shape[1]),
+            probs[c].max(axis=(1, 2)),
+            color=color,
+            label=f"{name} (cutoff {thresholds[c]:.2f})",
+        )
         ax.axhline(thresholds[c], color=color, linestyle="--", linewidth=0.8)
     ax.set_xlabel("B-scan")
     ax.set_ylabel("max prob")
@@ -144,8 +152,7 @@ def main():
     if args.grid:
         above = np.where(meets)[0]
         if len(above):
-            picks = np.unique(np.linspace(above[0], above[-1],
-                                          min(args.slices, len(above))).astype(int))
+            picks = np.unique(np.linspace(above[0], above[-1], min(args.slices, len(above))).astype(int))
         else:
             picks = []
         fig, axes = plt.subplots(1, max(len(picks), 1), figsize=(4.0 * max(len(picks), 1), 4.2))
@@ -153,7 +160,7 @@ def main():
         for ax, sl in zip(axes, picks):
             render_slice(ax, bscans[sl], (probs[0][sl], probs[1][sl]), thresholds, args)
         fig.tight_layout()
-        grid_png = os.path.join(args.out, f"{stem}_grid.png")
+        grid_png = os.path.join(mode_dir, "grid.png")
         fig.savefig(grid_png, dpi=110)
         plt.close(fig)
         print(f"overview: {grid_png}")

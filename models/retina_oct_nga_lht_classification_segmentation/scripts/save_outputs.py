@@ -30,10 +30,7 @@ def run_inference_and_save(ensemble, input_tensor, output_dir, input_vol_path):
     )
     seg_u8 = (np.clip(seg, 0.0, 1.0) * 255).astype(np.uint8)
     tifffile.imwrite(
-        os.path.join(output_dir, f"{vol_id}_seg.tiff"),
-        seg_u8,
-        metadata={"axes": "CZYX"},
-        compression="deflate",
+        os.path.join(output_dir, f"{vol_id}_seg.tiff"), seg_u8, metadata={"axes": "CZYX"}, compression="deflate"
     )
     for name in ("nga", "lht"):
         probs = [round(float(p), 4) for p in out[name]["cls_probs"]]
