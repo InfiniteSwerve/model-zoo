@@ -44,8 +44,10 @@ LHT 0.967; model_b nGA 0.975 / LHT 0.964. Segmentation maps back localization/vi
 ## **Additional Usage Steps**
 Weights are hosted on Hugging Face: https://huggingface.co/InfiniteSwerve/retina_oct_nga_lht_classification_segmentation
 
+Missing fold weights are fetched automatically from this Hugging Face repo on first use
+(requires `pip install huggingface_hub`), or pre-download them per `large_files.yml`.
+
 ```bash
-# download the trunk weights listed in large_files.yml into models/model_a and models/model_b
 export INPUT_VOL=/path/to/volume.vol
 python -m monai.bundle run --config_file configs/inference.json              # model_a
 python -m monai.bundle run --config_file configs/inference_model_b.json      # model_b
