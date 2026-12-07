@@ -16,7 +16,7 @@
     "_target_": "nga_models.build_model"
   },
   "network": "$@network_def.to(@device)",
-  "models": "$nga_models.build_fold_models(@ckpt_dir + '/model_a', apply_seg_heads=True)",
+  "models": "$nga_models.build_fold_models(@ckpt_dir + '/model_a', apply_seg_heads=False)",
   "inferer": {
     "_target_": "SimpleInferer"
   },
