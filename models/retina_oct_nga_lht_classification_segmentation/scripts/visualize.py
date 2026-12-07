@@ -45,9 +45,14 @@ def largest_component_bbox(mask):
     return best_box
 
 
-def render_slice(ax, bscan, class_probs, thresholds, args):
-    """Draw one B-scan panel: grayscale image plus both classes' overlays."""
+def render_slice(ax, bscan, class_probs, thresholds, args, overlay=True):
+    """Draw one B-scan panel: grayscale image, plus the enabled overlays
+    (heatmaps in heatmap mode, bounding boxes in bbox mode) when overlay=True."""
     ax.imshow(bscan, cmap="gray", vmin=0, vmax=1)
+    if not overlay:
+        ax.set_xticks([])
+        ax.set_yticks([])
+        return
     title_bits = []
     for c, name in enumerate(CLASS_NAMES):
         color = CLASS_COLORS[c]
@@ -107,13 +112,34 @@ def main():
     vol_dir = os.path.join(args.out, stem)
     os.makedirs(vol_dir, exist_ok=True)
     for sl in qualifying:
-        fig, ax = plt.subplots(figsize=(4.8, 4.8))
-        render_slice(ax, bscans[sl], (probs[0][sl], probs[1][sl]), thresholds, args)
+        fig, axes = plt.subplots(1, 2, figsize=(9.6, 4.8))
+        render_slice(axes[0], bscans[sl], (probs[0][sl], probs[1][sl]), thresholds, args,
+                     overlay=False)
+        axes[0].set_title("B-scan", fontsize=9)
+        render_slice(axes[1], bscans[sl], (probs[0][sl], probs[1][sl]), thresholds, args)
+        axes[1].set_title("localization", fontsize=9)
         fig.tight_layout()
         out_png = os.path.join(vol_dir, f"bscan_{sl:02d}.png")
         fig.savefig(out_png, dpi=110)
         plt.close(fig)
     print(f"{len(qualifying)} B-scans meet the threshold; overlays in {vol_dir}")
+
+    # per-B-scan confidence profile for both classes
+    fig, ax = plt.subplots(figsize=(7.0, 3.6))
+    for c, name in enumerate(CLASS_NAMES):
+        color = "limegreen" if c == 0 else "red"
+        ax.plot(np.arange(probs.shape[1]), probs[c].max(axis=(1, 2)),
+                color=color, label=f"{name} (cutoff {thresholds[c]:.2f})")
+        ax.axhline(thresholds[c], color=color, linestyle="--", linewidth=0.8)
+    ax.set_xlabel("B-scan")
+    ax.set_ylabel("max prob")
+    ax.set_ylim(0, 1)
+    ax.set_title("per-B-scan segmentation confidence (above cutoff = overlay written)")
+    ax.legend(fontsize=8)
+    fig.tight_layout()
+    fig.savefig(os.path.join(vol_dir, "profile.png"), dpi=110)
+    plt.close(fig)
+    print(f"profile saved to {os.path.join(vol_dir, 'profile.png')}")
 
     if args.grid:
         above = np.where(meets)[0]

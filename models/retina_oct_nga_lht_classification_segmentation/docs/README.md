@@ -89,11 +89,15 @@ the display cutoff (no GPU, no weights, no annotations required):
 python scripts/visualize.py --vol /path/to/volume.vol [--tiff eval/<volume>_seg.tiff]
 ```
 
-It writes `outputs/<volume>/bscan_<index>.png`: both classes overlaid on the same B-scan -- nGA
-in green, LHT in red -- as bounding boxes generated from the thresholded probability maps
-(largest connected component at the display cutoff). `--heatmap` draws probability heatmaps
-instead of boxes, and `--grid` adds a multi-panel overview figure. Requires `matplotlib` and
-`scipy`.
+It writes `outputs/<volume>/`:
+- `bscan_<index>.png` for each qualifying B-scan: the B-scan on the left, the localization on the
+  right -- nGA in green, LHT in red -- as bounding boxes generated from the thresholded
+  probability maps (largest connected component at the display cutoff).
+- `profile.png`: the per-B-scan segmentation confidence for both classes with their cutoffs -- the
+  B-scans above a cutoff are the ones that get an overlay.
+
+`--heatmap` draws probability heatmaps instead of bounding boxes on the localization panel.
+Requires `matplotlib` and `scipy`.
 
 ### THRESHOLDS
 The classification vote threshold (0.5) and the segmentation display cutoffs (nGA 0.20, LHT
