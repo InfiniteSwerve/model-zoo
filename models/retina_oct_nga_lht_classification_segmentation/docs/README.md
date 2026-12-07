@@ -48,13 +48,10 @@ training only.
 
 ## **Performance**
 Classification (model_250, pooled 5-fold validation, n=719 volumes): nGA AUC 0.987 (AUPRC 0.958);
-LHyperT AUC 0.948 (AUPRC 0.926). These values reproduce the paper's reported numbers from the
-shipped weights.
+LHyperT AUC 0.948 (AUPRC 0.926).
 
 Localization (per-slice AUC against GT-positive B-scans, mean over folds): model_250 nGA 0.980 /
-LHT 0.967; model_125 nGA 0.975 / LHT 0.964. The segmentation maps are used only for localization
-and visual outputs; they overestimate horizontal lesion extent relative to the bounding-box
-annotations.
+LHT 0.967; model_125 nGA 0.975 / LHT 0.964. 
 
 ## INSTALL
 Tested with python 3.11, torch 2.9.0, monai 1.5.1, timm 1.0.20 and einops 0.8.1 (see
@@ -85,6 +82,18 @@ The run writes two things:
 If the fold weights are not present under `models/`, they are fetched automatically from this
 repository's Hugging Face hosting (requires `pip install huggingface_hub`).
 
+### VISUALIZATION
+`scripts/visualize.py` renders the localization output over the B-scans the model saw (no GPU,
+no weights, no annotations required):
+
+```bash
+python scripts/visualize.py --vol /path/to/volume.vol     [--tiff eval/<volume>_seg.tiff] [--threshold-nga 0.20] [--threshold-lht 0.17]
+```
+
+It writes `eval/<volume>_overlay.png`: for each class, the predicted bounding rectangle (largest
+connected component of the thresholded probability map, at the display cutoff) on the highest-
+signal B-scans, plus a per-B-scan max-probability profile. Requires `matplotlib` and `scipy`.
+
 ### THRESHOLDS
 The classification vote threshold (0.5) and the segmentation display cutoffs (nGA 0.20, LHT
 0.17) were derived as sensitivity/specificity crossover points on validation data.
@@ -109,5 +118,3 @@ display cutoffs were derived on internal validation data only.
 ## **References**
 - OCTCube base model: Zixuan Liu et al., OCTCube-M (BSD-2-Clause), https://huggingface.co/zucksliu/OCTCubeM
 - NascentGA dataset and paper: citation to be added
-MDEOF
-cp models/retina_oct_nga_lht_classification_segmentation/docs/README.md ../bundle_dist/zoo/retina_oct_nga_lht_classification_segmentation/docs/README.md && echo "README rewritten (RPD-style USAGE)"
