@@ -42,6 +42,8 @@ Localization (fitted heads, per-slice AUC vs GT-positive slices, mean over folds
 LHT 0.967; model_b nGA 0.975 / LHT 0.964. Segmentation maps back localization/visual outputs only.
 
 ## **Additional Usage Steps**
+Weights are hosted on Hugging Face: https://huggingface.co/InfiniteSwerve/retina_oct_nga_lht_classification_segmentation
+
 ```bash
 # download the trunk weights listed in large_files.yml into models/model_a and models/model_b
 export INPUT_VOL=/path/to/volume.vol
