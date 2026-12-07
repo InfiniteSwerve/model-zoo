@@ -21,8 +21,8 @@ in bbox mode.
 
 Only matplotlib, numpy, tifffile and scipy are required (no GPU, no model
 weights). By default the seg TIFF is read from ``<bundle-root>/eval`` and
-outputs are written under ``<bundle-root>/outputs``; ``--tiff`` and ``--out``
-override.
+outputs are written under ``<bundle-root>/visualizations``; ``--tiff`` and
+``--out`` override.
 """
 
 import argparse
@@ -105,7 +105,7 @@ def main():
     ap.add_argument(
         "--out",
         default=None,
-        help="base output directory (default: <bundle-root>/outputs); overlays land in "
+        help="base output directory (default: <bundle-root>/visualizations); overlays land in "
         "<out>/<vol-stem>/<mode>/, the profile in <out>/<vol-stem>/",
     )
     ap.add_argument("--threshold-nga", type=float, default=DISPLAY_CUTOFFS["nga"])
@@ -129,7 +129,7 @@ def main():
     meets = masks[0].reshape(masks[0].shape[0], -1).any(axis=1) | masks[1].reshape(masks[1].shape[0], -1).any(axis=1)
     qualifying = np.where(meets)[0]
 
-    out_dir = args.out or os.path.join(BUNDLE_ROOT, "outputs")
+    out_dir = args.out or os.path.join(BUNDLE_ROOT, "visualizations")
     vol_dir = os.path.join(out_dir, stem)
     mode_dir = os.path.join(vol_dir, "heatmap" if args.heatmap else "bbox")
     os.makedirs(mode_dir, exist_ok=True)
