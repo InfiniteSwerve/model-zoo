@@ -33,8 +33,7 @@ folds that voted positive, followed by a sigmoid.
 The models were trained on the NascentGA dataset: patient-derived Heidelberg Spectralis OCT
 volumes from individuals with non-neovascular AMD seen at the Centre for Eye Research Australia,
 with volume-level binary labels and B-scan-level bounding-box annotations for nGA and
-hypertransmission, produced by separate graders for each feature. The dataset is private under a
-data-sharing agreement and is **not redistributed** with this bundle. Training used 719 volumes
+hypertransmission, produced by separate graders for each feature. Training used 719 volumes
 under 5-fold patient-level cross-validation; the ensembles were evaluated on the pooled internal
 validation sets (n=719 volumes across folds).
 
@@ -81,18 +80,6 @@ The run writes two things:
 
 If the fold weights are not present under `models/`, they are fetched automatically from this
 repository's Hugging Face hosting (requires `pip install huggingface_hub`).
-
-### VISUALIZATION
-`scripts/visualize.py` renders the localization output over the B-scans the model saw (no GPU,
-no weights, no annotations required):
-
-```bash
-python scripts/visualize.py --vol /path/to/volume.vol     [--tiff eval/<volume>_seg.tiff] [--threshold-nga 0.20] [--threshold-lht 0.17]
-```
-
-It writes `eval/<volume>_overlay.png`: for each class, the predicted bounding rectangle (largest
-connected component of the thresholded probability map, at the display cutoff) on the highest-
-signal B-scans, plus a per-B-scan max-probability profile. Requires `matplotlib` and `scipy`.
 
 ### THRESHOLDS
 The classification vote threshold (0.5) and the segmentation display cutoffs (nGA 0.20, LHT
