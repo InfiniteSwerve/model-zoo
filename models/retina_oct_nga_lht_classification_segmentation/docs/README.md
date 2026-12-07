@@ -90,13 +90,16 @@ python scripts/visualize.py --vol /path/to/volume.vol [--tiff eval/<volume>_seg.
 ```
 
 It writes `outputs/<volume>/`:
-- `bscan_<index>.png` for each qualifying B-scan: the B-scan on the left, the localization on the
+- `<mode>/bscan_<index>.png` for each qualifying B-scan, where `<mode>` is `bbox` for the default
+  rendering or `heatmap` with `--heatmap`: the B-scan on the left, the localization on the
   right -- nGA in green, LHT in red -- as bounding boxes generated from the thresholded
-  probability maps (largest connected component at the display cutoff).
+  probability maps (largest connected component at the display cutoff), or probability heatmaps
+  in heatmap mode. The two modes write to separate subdirectories, so they never overwrite each
+  other; `--grid` additionally writes `<mode>/grid.png`, a multi-panel overview in the current
+  mode's style.
 - `profile.png`: the per-B-scan segmentation confidence for both classes with their cutoffs -- the
   B-scans above a cutoff are the ones that get an overlay.
 
-`--heatmap` draws probability heatmaps instead of bounding boxes on the localization panel.
 Requires `matplotlib` and `scipy`.
 
 ### THRESHOLDS
