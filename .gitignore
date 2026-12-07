@@ -131,5 +131,7 @@ temp/
 *.zip
 models/*/models/*
 models/*/output/*
+models/*/outputs/*
 models/*/eval/*
 hf_models/*/eval/*
+hf_models/*/outputs/*
