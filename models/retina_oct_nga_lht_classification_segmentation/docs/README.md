@@ -71,8 +71,9 @@ python -m monai.bundle run --config_file configs/inference_model_125.json # mode
 The run writes two things:
 
 - **Classification**: per-fold sigmoid probabilities (one per fold), the per-fold boolean votes,
-  and the majority decision for each class (`nga`, `lht`), printed to stdout. The decision rule is
-  a majority vote: at least 3 of the 5 folds voting positive at threshold 0.5.
+  and the majority decision for each class (`nga`, `lht`), printed to stdout and saved to
+  `eval/<volume>_cls.json`. The decision rule is a majority vote: at least 3 of the 5 folds voting
+  positive at threshold 0.5.
 - **Localization maps**: a multi-page TIFF at `eval/<volume>_seg.tiff` with one page per B-scan
   (48 pages of 256 x 256) and two channels (`nga`, `lht`), holding the ensemble segmentation
   probability maps as uint8. Binarize at the paper's display cutoffs (nGA 0.20, LHT 0.17); values
@@ -97,8 +98,13 @@ It writes `outputs/<volume>/`:
   in heatmap mode. The two modes write to separate subdirectories, so they never overwrite each
   other; `--grid` additionally writes `<mode>/grid.png`, a multi-panel overview in the current
   mode's style.
+- `localization.csv`: the bounding boxes behind the overlays -- one row per class with a detected
+  region on a qualifying B-scan, with pixel coordinates, the lateral width in um, and the class's
+  max probability on that B-scan.
 - `profile.png`: the per-B-scan segmentation confidence for both classes with their cutoffs -- the
-  B-scans above a cutoff are the ones that get an overlay.
+  B-scans above a cutoff are the ones that get an overlay. When `<volume>_cls.json` from the
+  inference run sits next to the seg TIFF, the classification verdict per class (majority decision
+  and mean per-fold probability) is added to the profile title.
 
 Requires `matplotlib` and `scipy`.
 
