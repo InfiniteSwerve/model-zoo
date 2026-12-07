@@ -81,6 +81,22 @@ The run writes two things:
 If the fold weights are not present under `models/`, they are fetched automatically from this
 repository's Hugging Face hosting (requires `pip install huggingface_hub`).
 
+### VISUALIZATION
+`scripts/visualize.py` renders the localization output over the B-scans the model saw (no GPU,
+no weights, no annotations required):
+
+```bash
+python scripts/visualize.py --vol /path/to/volume.vol \
+    [--tiff eval/<volume>_seg.tiff] [--threshold-nga 0.20] [--threshold-lht 0.17] \
+    [--slices 4] [--heatmap] [--no-bbox]
+```
+
+It selects B-scans spread across the above-cutoff span of either class and overlays both classes
+on the same B-scan: nGA in green, LHT in red, as bounding boxes generated from the thresholded
+probability maps (largest connected component at the display cutoff) and optionally as
+probability heatmaps (`--heatmap`; `--no-bbox` hides the boxes). A per-B-scan max-probability
+profile with the two cutoffs opens the figure. Requires `matplotlib` and `scipy`.
+
 ### THRESHOLDS
 The classification vote threshold (0.5) and the segmentation display cutoffs (nGA 0.20, LHT
 0.17) were derived as sensitivity/specificity crossover points on validation data.
