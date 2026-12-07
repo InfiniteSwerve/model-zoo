@@ -20,9 +20,10 @@ Two checkpoint variants are provided (same architecture, different training/eval
 - **model_b** (secondary; `configs/inference_model_b.json`): monai Resized trilinear
   whole-volume preprocessing; LHT labels width-filtered at >=125 um.
 
-The trunk checkpoints carry untrained (random-initialized) decoder heads; this bundle ships per-fold
-segmentation head weights fitted on the training-set annotations which override them at load time
-(plain float32 state dicts under `models/model_{a,b}/seg_head_fold{0..4}.pth`).
+The distributed checkpoints carry per-fold segmentation head weights fitted on the training-set
+annotations, already merged into their decoder (the training-time heads were random-initialized).
+A fixed per-class bias offset is included so the display thresholds (NGA 0.20 / LHT 0.17) apply
+directly to the ensemble seg maps.
 
 ## **Data**
 NascentGA (nGA/LHyperT) patient-derived Heidelberg Spectralis OCT volumes with volume-level binary
