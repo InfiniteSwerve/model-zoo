@@ -19,7 +19,14 @@ INPUT_SIZE = 256
 
 
 def load_volume(path: str) -> torch.Tensor:
-    """(D, H, W) raw uint8 OCT volume from a Heidelberg .vol file."""
+    """Load a raw OCT volume from a Heidelberg .vol file.
+
+    Args:
+        path (str): Path to the .vol file.
+
+    Returns:
+        torch.Tensor: (D, H, W) uint8 OCT volume.
+    """
     return volFile(path).oct
 
 
@@ -29,7 +36,15 @@ def normalize_minmax(volume) -> torch.Tensor:
 
 
 def select_slices(volume: torch.Tensor, num_frames: int = NUM_FRAMES) -> torch.Tensor:
-    """Subsample or pad the depth axis to num_frames."""
+    """Subsample or pad the depth axis to num_frames.
+
+    Args:
+        volume (torch.Tensor): Volume of shape (1, D, H, W).
+        num_frames (int): Target number of B-scans. Defaults to NUM_FRAMES.
+
+    Returns:
+        torch.Tensor: Volume of shape (1, num_frames, H, W).
+    """
     d = volume.shape[1]  # (1, D, H, W)
     if d == 49:
         volume = volume[:, :48]
@@ -47,10 +62,19 @@ def select_slices(volume: torch.Tensor, num_frames: int = NUM_FRAMES) -> torch.T
 def preprocess_vol(
     path: str, num_frames: int = NUM_FRAMES, input_size: int = INPUT_SIZE, normalize: bool = False
 ) -> torch.Tensor:
-    """Full preprocessing -> (1, num_frames, input_size, input_size) float tensor.
+    """Full preprocessing pipeline for one .vol file.
 
-    normalize=True applies MONAI NormalizeIntensityd(subtrahend=0.25, divisor=0.25)
-    semantics: (x - 0.25) / 0.25 == x*4 - 1 on the min-max-scaled volume.
+    Args:
+        path (str): Path to the .vol file.
+        num_frames (int): Target number of B-scans. Defaults to NUM_FRAMES.
+        input_size (int): Target spatial size after interpolation. Defaults to INPUT_SIZE.
+        normalize (bool): Rescale to [-1, 1], equivalent to MONAI
+            NormalizeIntensityd(subtrahend=0.25, divisor=0.25) semantics:
+            (x - 0.25) / 0.25 == x*4 - 1 on the min-max-scaled volume.
+            Defaults to False.
+
+    Returns:
+        torch.Tensor: (1, num_frames, input_size, input_size) float tensor.
     """
     volume = normalize_minmax(load_volume(path)).unsqueeze(0)  # (1, D, H, W)
     volume = select_slices(volume, num_frames)
@@ -61,8 +85,17 @@ def preprocess_vol(
 
 
 def preprocess_vol_trilinear(path: str, num_frames: int, input_size: int) -> torch.Tensor:
-    """Preprocessing used by the model_125 config: MONAI Resized with
-    trilinear interpolation over the whole volume."""
+    """Preprocessing used by the model_125 config.
+
+    Args:
+        path (str): Path to the .vol file.
+        num_frames (int): Target number of B-scans.
+        input_size (int): Target spatial size.
+
+    Returns:
+        torch.Tensor: (1, num_frames, input_size, input_size) tensor, resampled
+            with MONAI Resized in trilinear mode over the whole volume.
+    """
     from monai.transforms import Compose, Resized
 
     volume = normalize_minmax(load_volume(path)).unsqueeze(0)

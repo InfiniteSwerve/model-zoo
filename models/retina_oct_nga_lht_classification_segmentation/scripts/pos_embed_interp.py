@@ -6,6 +6,17 @@ import torch
 
 
 def interpolate_pos_embed(model, checkpoint_model):
+    """Interpolate spatial position embeddings when the checkpoint grid differs.
+
+    Args:
+        model (torch.nn.Module): Model providing patch_embed.num_patches and
+            pos_embed.
+        checkpoint_model (dict): State dict being loaded; updated in place when
+            it holds "pos_embed" or "decoder_pos_embed" with a mismatched grid.
+
+    Returns:
+        None: ``checkpoint_model`` is modified in place.
+    """
     if "pos_embed" in checkpoint_model:
         pos_embed_checkpoint = checkpoint_model["pos_embed"]
         num_patches = model.patch_embed.num_patches
@@ -48,6 +59,19 @@ def interpolate_pos_embed(model, checkpoint_model):
 
 
 def interpolate_temporal_pos_embed(model, checkpoint_model, smaller_interpolate_type="interp"):
+    """Interpolate the temporal position embedding when the frame count differs.
+
+    Args:
+        model (torch.nn.Module): Model whose patch_embed.frames and
+            patch_embed.t_patch_size define the target temporal patch count.
+        checkpoint_model (dict): State dict being loaded; updated in place when
+            it holds "pos_embed_temporal" with a mismatched length.
+        smaller_interpolate_type (str): "interp" to interpolate, or "crop" to
+            center-crop when shrinking. Defaults to "interp".
+
+    Returns:
+        None: ``checkpoint_model`` is modified in place.
+    """
     if "pos_embed_temporal" in checkpoint_model:
         pos_embed_checkpoint = checkpoint_model["pos_embed_temporal"]
         orig_num_temporal_patches = pos_embed_checkpoint.shape[-2]

@@ -46,7 +46,15 @@ BUNDLE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def largest_component_bbox(mask):
-    """Bounding box (x0, x1, y0, y1) of the largest connected component."""
+    """Find the bounding box of the largest connected component in a mask.
+
+    Args:
+        mask (np.ndarray): Boolean mask of shape (H, W).
+
+    Returns:
+        tuple: (x0, x1, y0, y1) pixel coordinates, or None when the mask is
+            empty.
+    """
     if not mask.any():
         return None
     labels, n = ndimage.label(mask)
@@ -61,10 +69,24 @@ def largest_component_bbox(mask):
 
 
 def render_slice(ax, bscan, class_probs, thresholds, args, overlay=True, boxes=None):
-    """Draw one B-scan panel: grayscale image, plus the enabled overlays
-    (heatmaps in heatmap mode, bounding boxes in bbox mode) when overlay=True.
-    ``boxes`` optionally supplies precomputed per-class bounding boxes (dict
-    keyed by class name) so callers that already computed them avoid the work."""
+    """Draw one B-scan panel: grayscale image plus the enabled overlays.
+
+    Overlays are probability heatmaps in heatmap mode, or bounding boxes in
+    bbox mode, and are drawn only when ``overlay`` is True.
+
+    Args:
+        ax (matplotlib.axes.Axes): Target axes.
+        bscan (np.ndarray): Preprocessed B-scan image of shape (H, W) in [0, 1].
+        class_probs (tuple): Per-class probability maps (nga, lht), each (H, W).
+        thresholds (tuple): Per-class display thresholds (nga, lht).
+        args (argparse.Namespace): Parsed CLI options (uses the heatmap and
+            no_bbox flags).
+        overlay (bool): Whether to draw overlays. Defaults to True.
+        boxes (dict): Optional precomputed per-class bounding boxes keyed by
+            class name, so callers that already computed them avoid the work;
+            computed from the thresholded probability maps when None.
+            Defaults to None.
+    """
     ax.imshow(bscan, cmap="gray", vmin=0, vmax=1)
     if not overlay:
         ax.set_xticks([])

@@ -11,10 +11,25 @@ from scipy.special import expit as sigmoid
 
 
 def run_inference_and_save(ensemble, input_tensor, output_dir, input_vol_path):
-    """Run FoldEnsemble.forward_vol on the preprocessed input tensor, write
-    the ensemble segmentation probability maps to <output_dir>/<volume>_seg.tiff
-    (multi-page TIFF, channels = [nga, lht], pages = B-scans, uint8), and
-    return the ensemble output dict."""
+    """Run the 5-fold ensemble on one input volume and save its outputs.
+
+    Writes the ensemble segmentation probability maps to
+    ``<output_dir>/<volume>_seg.tiff`` (multi-page TIFF, channels = [nga, lht],
+    pages = B-scans, uint8) and the classification summary to
+    ``<output_dir>/<volume>_cls.json``.
+
+    Args:
+        ensemble (scripts.ensemble.FoldEnsemble): The loaded 5-fold ensemble.
+        input_tensor (torch.Tensor): Preprocessed input of shape
+            (1, 1, num_frames, H, W).
+        output_dir (str): Directory for the saved artifacts; created if missing.
+        input_vol_path (str): Path of the source .vol file, used for the output
+            file names; may be empty, in which case "volume" is used.
+
+    Returns:
+        dict: The ensemble output dict as returned by
+            FoldEnsemble.forward_vol.
+    """
     os.makedirs(output_dir, exist_ok=True)
     out = ensemble.forward_vol(input_tensor)
     vol_id = os.path.splitext(os.path.basename(input_vol_path))[0] if input_vol_path else "volume"
