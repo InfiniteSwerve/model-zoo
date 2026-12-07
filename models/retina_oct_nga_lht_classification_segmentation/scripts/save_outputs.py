@@ -1,7 +1,3 @@
-"""Inference driver for the bundle: run the 5-fold ensemble on one input
-volume, save the per-class segmentation probability maps as a multi-page TIFF,
-and print the classification summary."""
-
 import json
 import os
 
