@@ -1,8 +1,6 @@
 # Copyright (c) Meta Platforms, Inc. and affiliates.
 # All rights reserved.
 
-# Bundle copy: loggings import removed (self-contained).
-
 import torch
 import torch.nn as nn
 from timm.models.layers import to_2tuple
@@ -30,7 +28,6 @@ class PatchEmbed(nn.Module):
         assert frames % t_patch_size == 0
         num_patches = (img_size[1] // patch_size[1]) * (img_size[0] // patch_size[0]) * (frames // t_patch_size)
         self.input_size = (frames // t_patch_size, img_size[0] // patch_size[0], img_size[1] // patch_size[1])
-        print(f"img_size {img_size} patch_size {patch_size} frames {frames} t_patch_size {t_patch_size}")
         self.img_size = img_size
         self.patch_size = patch_size
 
