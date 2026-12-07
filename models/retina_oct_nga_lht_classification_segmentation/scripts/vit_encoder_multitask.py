@@ -50,7 +50,6 @@ class VisionTransformer(nn.Module):
         **kwargs,
     ):
         super().__init__()
-        # print(locals())
         self.global_pool = global_pool
         self.sep_pos_embed = sep_pos_embed
         # --------------------------------------------------------------------------
@@ -173,15 +172,6 @@ class VisionTransformer(nn.Module):
 
         if requires_t_shape:
             x = x.view([n, t, l, c])
-        # # [?] Not sure if this needs to change
-        # # reshape to [n, t, l, c] or [n, t*l, c]
-        # requires_t_shape = (
-        #     len(self.blocks) > 0  # support empty decoder
-        #     and hasattr(self.blocks[0].attn, "requires_t_shape")
-        #     and self.blocks[0].attn.requires_t_shape
-        # )
-        # if requires_t_shape:
-        #     x = x.view([n, t, l, c])
 
         # apply Transformer blocks
         hidden_states_list = []
@@ -203,39 +193,14 @@ class VisionTransformer(nn.Module):
 
         if self.global_pool:
             x_ = x[:, 1:, :].mean(dim=1)  # global pool without cls token
-            outcome = self.norm(x_)  # noqa: F841 (upstream: unused in this variant)
         else:
-            # x = self.norm(x)
-            # print('check if this is correct: go into cls token')
-            x_ = x[:, 0]  # [1, d_encoder]
+            x_ = x[:, 0]
 
         # classifier
         x_ = self.dropout(x_)
         x_ = self.head(x_)
 
-        return x_, x  # [BS, 4097, 1024] (depending on the length of tokens(4097=20x16x16+1))
-        """
-        if self.global_pool:
-            x = x[:, 1:, :].mean(dim=1)  # global pool without cls token
-            outcome = self.norm(x)
-        else:
-            # x = self.norm(x)
-            # print('check if this is correct: go into cls token')
-            x = x[:, 0]
-        embedding = x
-        # classifier
-        # x = x[:, 1:, :].mean(dim=1)  # global pool
-        # x = self.norm(x)
-        # x = self.fc_norm(x)
-        x = self.dropout(x)
-        x = self.head(x)
-
-
-        if return_embeddings:
-            return x, embedding
-
-        return x
-        """
+        return x_, x
 
     def load_state_dict_to_backbone(self, state_dict, strict=False, filter_keys=None):
         if "patch_embed.proj.weight" in state_dict:
@@ -246,7 +211,6 @@ class VisionTransformer(nn.Module):
         else:
             print("Skip loading patch_embed.proj.weight")
 
-        # print('state_dict', state_dict['patch_embed.proj.weight'].shape)
         def key_mapping_attn(key):
             key = re.sub(r"blocks.(\d+).attn.proj.", r"blocks.\1.mixer.out_proj.", key)
             return key
@@ -269,19 +233,6 @@ class VisionTransformer(nn.Module):
             bqkv = torch.cat([bq, bk, bv], dim=0)
             state_dict[f"blocks.{i}.mixer.Wqkv.weight"] = wqkv
             state_dict[f"blocks.{i}.mixer.Wqkv.bias"] = bqkv
-
-        # n_layer = len(self.decoder_blocks)
-        # for i in range(n_layer):
-        #     wq, wk, wv = state_dict.pop(f"decoder_blocks.{i}.attn.q.weight"), state_dict.pop(
-        #         f"decoder_blocks.{i}.attn.k.weight"
-        #     ), state_dict.pop(f"decoder_blocks.{i}.attn.v.weight")
-        #     bq, bk, bv = state_dict.pop(f"decoder_blocks.{i}.attn.q.bias"), state_dict.pop(
-        #         f"decoder_blocks.{i}.attn.k.bias"
-        #     ), state_dict.pop(f"decoder_blocks.{i}.attn.v.bias")
-        #     wqkv = torch.cat([wq, wk, wv], dim=0)
-        #     bqkv = torch.cat([bq, bk, bv], dim=0)
-        #     state_dict[f"decoder_blocks.{i}.mixer.Wqkv.weight"] = Wqkv
-        #     state_dict[f"decoder_blocks.{i}.mixer.Wqkv.bias"] = bqkv
 
         # filter out pos_embed and patch_embed
         if filter_keys is None:
@@ -325,9 +276,6 @@ def vit_large_patch16(**kwargs):
         num_heads=16,
         mlp_ratio=4,
         norm_layer=partial(nn.LayerNorm, eps=1e-6),
-        # assume kwargs has global_pool
-        # assume kwargs has sep_pos_embed
-        # assume kwargs has cls_embed
         **kwargs,
     )
     return model

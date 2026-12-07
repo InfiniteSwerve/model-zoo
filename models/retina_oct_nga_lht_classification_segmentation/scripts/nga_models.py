@@ -1,6 +1,6 @@
-# Bundle model definition: ViT3DSegmentation + DecoderLinear3D
-# Extracted verbatim from models_multitask.py (origin OCTCubeNGA) minus
-# flash-attn / custom_util dependencies. Self-contained for MONAI bundling.
+"""The bundle's model: OCTCube-style video ViT encoder (VisionTransformer)
+with a linear 3D decoder head (DecoderLinear3D), self-contained for MONAI
+bundling (no flash-attn; flash-named checkpoint keys are remapped at load)."""
 
 import torch.nn as nn
 import torch.nn.functional as F
@@ -11,15 +11,13 @@ from vit_encoder_multitask import VisionTransformer
 class ViT3DSegmentation(nn.Module):
     def __init__(self, encoder_config, decoder_config, use_convnext=False):
         super().__init__()
-        # Initialize VisionTransformer (OCTCube) encoder with the specified parameters
-        self.encoder = VisionTransformer(**encoder_config)  # it includes class token
+        self.encoder = VisionTransformer(**encoder_config)  # includes the class token
         if use_convnext:
             raise NotImplementedError("use_convnext=True not bundled (checkpoints use the linear decoder)")
         self.decoder = DecoderLinear3D(**decoder_config)
 
     def forward(self, x):
-        # shape of x (1, 1, 120, 256, 256)
-        vol_size = x.shape[2:]  # Get input 3D volume dimensions
+        vol_size = x.shape[2:]
         cls_logits, patch_embeddings = self.encoder(x)
         cls_embeddings = patch_embeddings[:, 0]
         segmentation_output = self.decoder(patch_embeddings[:, 1:], vol_size)
@@ -43,11 +41,10 @@ class DecoderLinear3D(nn.Module):
                 nn.init.constant_(module.bias, 0)
 
     def forward(self, x, vol_size):
-        D, H, W = vol_size  # input shape to the model (D, 256, 256) e.g. D=120
+        D, H, W = vol_size
         grid_size = D // self.t_patch_size, H // self.patch_size, W // self.patch_size
 
-        # Apply linear layer and reshape to 3D
-        x = self.head(x)  # patch encodings to patch level class logits [BS, 40x16x16, n_cls]
+        x = self.head(x)
         x = rearrange(x, "b (d h w) c -> b c d h w", d=grid_size[0], h=grid_size[1], w=grid_size[2])
         x = F.interpolate(x, size=(D, H, W), mode="trilinear", align_corners=False)
 
@@ -55,29 +52,22 @@ class DecoderLinear3D(nn.Module):
 
 
 def build_model():
-    """Bundle entry point — mirrors 5_fold_segmentation.py build_model():
-    encoder/decoder configs from config_multitask with the ensemble-run
-    overrides NUM_FRAMES=48, N_CLS=2, decoder_cls_embed=True; flash-attn
-    forced off (flash-named checkpoints are remapped at load time)."""
+    """Bundle entry point: encoder/decoder configs from config_multitask with
+    the inference overrides num_frames=48, n_cls=2, decoder_cls_embed=True;
+    flash-attn forced off (flash-named checkpoint keys are remapped at load)."""
     import sys
     from pathlib import Path
 
-    here = Path(__file__).resolve().parent  # bundle/code (config_multitask ships here)
+    here = Path(__file__).resolve().parent
     if str(here) not in sys.path:
         sys.path.insert(0, str(here))
-    try:
-        from config_multitask import decoder_config, encoder_config
-    except ImportError:
-        nga_root = Path(__file__).resolve().parents[2]  # source-checkout fallback
-        if str(nga_root) not in sys.path:
-            sys.path.insert(0, str(nga_root))
-        from config_multitask import decoder_config, encoder_config
+    from config_multitask import decoder_config, encoder_config
 
     enc = dict(encoder_config)
     dec = dict(decoder_config)
-    enc["num_frames"] = 48  # 5_fold_segmentation.NUM_FRAMES
+    enc["num_frames"] = 48
     enc["use_flash_attn"] = False
-    dec["n_cls"] = 2  # 5_fold_segmentation.N_CLS
+    dec["n_cls"] = 2
     dec["decoder_cls_embed"] = True
     return ViT3DSegmentation(encoder_config=enc, decoder_config=dec)
 
@@ -131,7 +121,7 @@ def ensure_fold_weights(
 
 
 def _large_file_hashes(bundle_root):
-    """Parse large_files.yml into {path: hash_val} (our own fixed two-space layout)."""
+    """Parse large_files.yml into {path: hash_val}."""
     import os
     import re
 
@@ -150,10 +140,8 @@ def _large_file_hashes(bundle_root):
 
 
 def build_fold_models(models_dir, apply_seg_heads=True):
-    """Load the bundle's 5 fold checkpoints (models/fold{0..4}.pth) and, when
-    apply_seg_heads is True, override each fold's decoder head with the bundle's
-    per-fold segmentation head weights (models/seg_head_fold{f}.pth). Returns a
-    list of 5 eval-mode models for ensemble.FoldEnsemble."""
+    """Load the bundle's 5 fold checkpoints (models/fold{0..4}.pth) and return
+    a list of 5 eval-mode models for ensemble.FoldEnsemble."""
     import glob as _glob
     import os
 
@@ -189,7 +177,6 @@ def load_finetuned_shim(model, ckpt_path):
 
 
 def build_fold_models_on_device(models_dir, device, apply_seg_heads=False):
-    """build_fold_models + move every fold to `device` (the config layer wires
-    @device here so no $-expression needs to reference the scripts package)."""
+    """build_fold_models + move every fold to `device`."""
 
     return [m.to(device) for m in build_fold_models(models_dir, apply_seg_heads=apply_seg_heads)]

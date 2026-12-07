@@ -1,12 +1,12 @@
-# Bundle ensemble: 5-fold CV protocol, verbatim from 5_fold_segmentation.py
-# ensemble_volume() (lines 236-280):
-#   - Per class (nga=ch0, lht=ch1, N_CLS=2): prob = sigmoid(cls_logit) per fold
-#     (independent binary logits, NOT softmax); vote = prob > 0.5;
-#     majority = >=3/5 yes.
-#   - Segmentation: per-class channel logits averaged over THAT class's
-#     yes-voting models only; None when no majority.
-# Per-fold confidences are kept so parity can be checked fold-by-fold
-# against nga_lht_final_predictions_1.csv.
+"""5-fold ensemble over the bundle's fold models.
+
+Per class (nga = channel 0, lht = channel 1): the classification probability
+is sigmoid(cls_logit) per fold (independent binary logits, not softmax), the
+vote is prob > 0.5, and the majority decision is >= 3/5 yes. Segmentation:
+per-class channel logits averaged over that class's yes-voting folds only;
+None when no majority. Per-fold probabilities are kept in the output so
+results can be inspected fold by fold.
+"""
 
 import torch
 

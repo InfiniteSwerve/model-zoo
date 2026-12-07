@@ -1,9 +1,6 @@
-# Bundle load-path helpers: verbatim copies of interpolate_pos_embed and
-# interpolate_temporal_pos_embed from the origin's util/misc.py (lines
-# 1307-1437, "added by zucks"). The bundle's checkpoint loader mirrors
-# 5_fold_segmentation.py load_checkpoint(): interpolate (no-ops when the
-# checkpoint grid already matches), then load_state_dict (strict), after
-# the flash->non-flash key remap if the checkpoint was flash-saved.
+"""Positional-embedding interpolation helpers used at checkpoint load time:
+spatial and temporal pos-embed resizing, both no-ops when the checkpoint grid
+already matches the model."""
 
 import torch
 
@@ -53,7 +50,6 @@ def interpolate_pos_embed(model, checkpoint_model):
 def interpolate_temporal_pos_embed(model, checkpoint_model, smaller_interpolate_type="interp"):
     if "pos_embed_temporal" in checkpoint_model:
         pos_embed_checkpoint = checkpoint_model["pos_embed_temporal"]
-        embedding_size = pos_embed_checkpoint.shape[-1]  # noqa: F841 (kept from upstream)
         orig_num_temporal_patches = pos_embed_checkpoint.shape[-2]
         new_num_temporal_patches = model.patch_embed.frames // model.patch_embed.t_patch_size
         if orig_num_temporal_patches != new_num_temporal_patches:

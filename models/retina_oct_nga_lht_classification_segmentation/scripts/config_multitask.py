@@ -1,4 +1,3 @@
-# config.py
 import torch
 
 # Encoder configuration for VisionTransformer

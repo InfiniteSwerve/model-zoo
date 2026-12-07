@@ -127,8 +127,6 @@ class volFile:
         decode_hex = codecs.getdecoder("hex_codec")
         with open(fn, "rb") as fin:
 
-            # Before reading sizeXSlo, print current position
-            # print(f"About to read sizeXSlo at position: {fin.tell()}")
             header = OrderedDict()
             header["version"] = fin.read(12)
             header["octSizeX"] = struct.unpack("I", fin.read(4))[0]  # lateral resolution
@@ -145,10 +143,6 @@ class volFile:
             header["scanFocus"] = struct.unpack("d", fin.read(8))[0]
             header["scanPos"] = fin.read(4)
             header["examTime"] = struct.unpack("=q", fin.read(8))[0] / 1e7
-            # TODO: fails
-            # header["examTime"] = datetime.datetime.utcfromtimestamp(
-            #     header["examTime"] - (369 * 365.25 + 4) * 24 * 60 * 60
-            # )  # needs to be checked
             header["scanPattern"] = struct.unpack("I", fin.read(4))[0]
             header["BscanHdrSize"] = struct.unpack("I", fin.read(4))[0]
             header["ID"] = fin.read(16)
@@ -157,19 +151,9 @@ class volFile:
             header["PatientID"] = fin.read(21)
             header["unknown2"] = fin.read(3)
             header["DOB"] = struct.unpack("d", fin.read(8))[0] - 25569
-            # TODO: Fails
-            # header["DOB"] = datetime.datetime.utcfromtimestamp(0) + datetime.timedelta(
-            #     seconds=header["DOB"] * 24 * 60 * 60
-            # )  # needs to be checked
             header["VID"] = struct.unpack("I", fin.read(4))[0]
             header["VisitID"] = fin.read(24)
             header["VisitDate"] = struct.unpack("d", fin.read(8))[0] - 25569
-            # TODO: fails
-            # header["VisitDate"] = datetime.datetime.utcfromtimestamp(
-            #     0
-            # ) + datetime.timedelta(
-            #     seconds=header["VisitDate"] * 24 * 60 * 60
-            # )  # needs to be checked
             header["GridType"] = struct.unpack("I", fin.read(4))[0]
             header["GridOffset"] = struct.unpack("I", fin.read(4))[0]
 
@@ -219,7 +203,6 @@ class volFile:
                     U = array.array("f")
                     U.frombytes(fin.read(4 * header["octSizeX"] * bscanHead["numSeg"]))
                     U = np.array(U)
-                    print(U.shape)
                     U[U == v] = 0.0
                     if segmentations is None:
                         segmentations = []
