@@ -20,7 +20,9 @@ the current mode's style (``<mode>/grid.png``); ``--no-bbox`` hides the boxes
 in bbox mode.
 
 Only matplotlib, numpy, tifffile and scipy are required (no GPU, no model
-weights).
+weights). By default the seg TIFF is read from ``<bundle-root>/eval`` and
+outputs are written under ``<bundle-root>/outputs``; ``--tiff`` and ``--out``
+override.
 """
 
 import argparse
@@ -40,6 +42,7 @@ DISPLAY_CUTOFFS = {"nga": 0.20, "lht": 0.17}
 CLASS_NAMES = ("nga", "lht")
 CLASS_COLORS = ("lime", "red")
 LATERAL_UM_PER_PIXEL = 22.5
+BUNDLE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def largest_component_bbox(mask):
@@ -92,7 +95,7 @@ def render_slice(ax, bscan, class_probs, thresholds, args, overlay=True, boxes=N
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--vol", required=True, help="input .vol used for inference")
-    ap.add_argument("--tiff", default=None, help="ensemble seg TIFF (default: eval/<vol-stem>_seg.tiff)")
+    ap.add_argument("--tiff", default=None, help="ensemble seg TIFF (default: <bundle-root>/eval/<vol-stem>_seg.tiff)")
     ap.add_argument(
         "--cls",
         default=None,
@@ -101,8 +104,8 @@ def main():
     )
     ap.add_argument(
         "--out",
-        default="outputs",
-        help="base output directory (default: outputs); overlays land in "
+        default=None,
+        help="base output directory (default: <bundle-root>/outputs); overlays land in "
         "<out>/<vol-stem>/<mode>/, the profile in <out>/<vol-stem>/",
     )
     ap.add_argument("--threshold-nga", type=float, default=DISPLAY_CUTOFFS["nga"])
@@ -116,7 +119,7 @@ def main():
     import nga_preprocess
 
     stem = os.path.splitext(os.path.basename(args.vol))[0]
-    tiff = args.tiff or os.path.join("eval", f"{stem}_seg.tiff")
+    tiff = args.tiff or os.path.join(BUNDLE_ROOT, "eval", f"{stem}_seg.tiff")
     probs = tifffile.imread(tiff).astype(np.float32) / 255.0  # (2, D, H, W)
     assert probs.shape[0] == 2, f"expected 2 channels [nga, lht], got {probs.shape}"
     thresholds = (args.threshold_nga, args.threshold_lht)
@@ -126,7 +129,8 @@ def main():
     meets = masks[0].reshape(masks[0].shape[0], -1).any(axis=1) | masks[1].reshape(masks[1].shape[0], -1).any(axis=1)
     qualifying = np.where(meets)[0]
 
-    vol_dir = os.path.join(args.out, stem)
+    out_dir = args.out or os.path.join(BUNDLE_ROOT, "outputs")
+    vol_dir = os.path.join(out_dir, stem)
     mode_dir = os.path.join(vol_dir, "heatmap" if args.heatmap else "bbox")
     os.makedirs(mode_dir, exist_ok=True)
     boxes_by_slice = {}

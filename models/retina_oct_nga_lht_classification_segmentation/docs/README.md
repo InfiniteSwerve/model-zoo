@@ -90,7 +90,8 @@ the display cutoff (no GPU, no weights, no annotations required):
 python scripts/visualize.py --vol /path/to/volume.vol [--tiff eval/<volume>_seg.tiff]
 ```
 
-It writes `outputs/<volume>/`:
+By default it reads the seg TIFF from the bundle's `eval/` directory and writes to `outputs/` under
+the bundle root (pass `--tiff` / `--out` to point elsewhere). It writes `outputs/<volume>/`:
 - `<mode>/bscan_<index>.png` for each qualifying B-scan, where `<mode>` is `bbox` for the default
   rendering or `heatmap` with `--heatmap`: the B-scan on the left, the localization on the
   right -- nGA in green, LHT in red -- as bounding boxes generated from the thresholded
