@@ -66,8 +66,8 @@ fixed head maps them onto the NGA ground-truth masks.
 ## Provenance of the seg head
 
 - The finetune base is
-  `/data/yuka/project_eyeact/OCTCube/OCTCube/checkpoint/checkpoint-00049-0919.pth`
-  (recorded in checkpoint args), an EyeACT-project run through epoch 49.
+  `checkpoint-00049-0919.pth` (recorded in checkpoint args), an EyeACT-project
+  run through epoch 49, hosted by the OCTCube authors.
 - The finetune loader's missing-keys assertion expects only
   `{head.weight, head.bias}` (the encoder head), so the base checkpoint
   contains the full `decoder.*` — the (2,1024) seg head existed there.

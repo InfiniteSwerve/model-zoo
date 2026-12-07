@@ -131,8 +131,8 @@ Different dataset; only name collisions (§3.1). Dropped from the runner's defau
 
 ## 7. Open items
 
-1. Pull `/data/jack/OCTCube/outputs/finetune_…_weight100_…_v2/inference_results_fold{0..4}.csv`
-   (all five) to settle the fold-CSV provenance gap and enable per-confidence bit-parity.
+1. Pull the origin-side `inference_results_fold{0..4}.csv` exports (all five) to settle
+   the fold-CSV provenance gap and enable per-confidence bit-parity.
 2. Replace or re-transfer `23852.vol` (`12535_OD_2021-02-05_HR`).
 3. If exact per-value parity on the 32 divergent vols matters, request the producing script
    version (writer of full-path + fp16-exact CSVs) or the last-epoch checkpoints.
