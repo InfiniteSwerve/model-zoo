@@ -9,7 +9,10 @@ other): both classes drawn on the same B-scan -- nGA in green, LHT in red --
 as bounding boxes generated from the thresholded probability maps.
 
 The mode-independent confidence profile is always written to
-``outputs/<volume>/profile.png``.
+``outputs/<volume>/profile.png``; the computed bounding boxes are also
+written in machine-readable form to ``outputs/<volume>/localization.csv``.
+When the inference run's ``<volume>_cls.json`` sits next to the seg TIFF,
+the classification verdict is added to the profile title.
 
 Options: ``--heatmap`` renders probability heatmaps instead of bounding boxes
 (no boxes drawn); ``--grid`` additionally renders one multi-panel overview in
@@ -21,6 +24,8 @@ weights).
 """
 
 import argparse
+import csv
+import json
 import os
 
 import matplotlib
@@ -34,6 +39,7 @@ from scipy import ndimage  # noqa: E402
 DISPLAY_CUTOFFS = {"nga": 0.20, "lht": 0.17}
 CLASS_NAMES = ("nga", "lht")
 CLASS_COLORS = ("lime", "red")
+LATERAL_UM_PER_PIXEL = 22.5
 
 
 def largest_component_bbox(mask):
@@ -51,9 +57,11 @@ def largest_component_bbox(mask):
     return best_box
 
 
-def render_slice(ax, bscan, class_probs, thresholds, args, overlay=True):
+def render_slice(ax, bscan, class_probs, thresholds, args, overlay=True, boxes=None):
     """Draw one B-scan panel: grayscale image, plus the enabled overlays
-    (heatmaps in heatmap mode, bounding boxes in bbox mode) when overlay=True."""
+    (heatmaps in heatmap mode, bounding boxes in bbox mode) when overlay=True.
+    ``boxes`` optionally supplies precomputed per-class bounding boxes (dict
+    keyed by class name) so callers that already computed them avoid the work."""
     ax.imshow(bscan, cmap="gray", vmin=0, vmax=1)
     if not overlay:
         ax.set_xticks([])
@@ -68,14 +76,13 @@ def render_slice(ax, bscan, class_probs, thresholds, args, overlay=True):
             heat = np.ma.masked_less(prob_sl, threshold)
             ax.imshow(heat, cmap="Greens" if c == 0 else "Reds", alpha=0.45)
         if not args.heatmap and not args.no_bbox:
-            mask = prob_sl > threshold
-            box = largest_component_bbox(mask)
+            box = boxes.get(name) if boxes is not None else largest_component_bbox(prob_sl > threshold)
             if box:
                 x0, x1, y0, y1 = box
                 ax.add_patch(
                     plt.Rectangle((x0, y0), x1 - x0 + 1, y1 - y0 + 1, fill=False, edgecolor=color, linewidth=1.6)
                 )
-                title_bits.append(f"{name} {(x1 - x0 + 1) * 22.5:.0f} um")
+                title_bits.append(f"{name} {(x1 - x0 + 1) * LATERAL_UM_PER_PIXEL:.0f} um")
     if title_bits:
         ax.set_title(", ".join(title_bits), fontsize=9)
     ax.set_xticks([])
@@ -86,6 +93,12 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--vol", required=True, help="input .vol used for inference")
     ap.add_argument("--tiff", default=None, help="ensemble seg TIFF (default: eval/<vol-stem>_seg.tiff)")
+    ap.add_argument(
+        "--cls",
+        default=None,
+        help="classification summary JSON written by the inference run "
+        "(default: <tiff-dir>/<vol-stem>_cls.json; the verdict is omitted when absent)",
+    )
     ap.add_argument(
         "--out",
         default="outputs",
@@ -116,17 +129,66 @@ def main():
     vol_dir = os.path.join(args.out, stem)
     mode_dir = os.path.join(vol_dir, "heatmap" if args.heatmap else "bbox")
     os.makedirs(mode_dir, exist_ok=True)
+    boxes_by_slice = {}
+    csv_rows = []
     for sl in qualifying:
+        slice_boxes = {}
+        for c, name in enumerate(CLASS_NAMES):
+            box = largest_component_bbox(masks[c][sl])
+            slice_boxes[name] = box
+            if box:
+                x0, x1, y0, y1 = box
+                csv_rows.append(
+                    [
+                        stem,
+                        int(sl),
+                        name,
+                        x0,
+                        x1,
+                        y0,
+                        y1,
+                        x1 - x0 + 1,
+                        round((x1 - x0 + 1) * LATERAL_UM_PER_PIXEL, 1),
+                        round(float(probs[c][sl].max()), 4),
+                    ]
+                )
+        boxes_by_slice[sl] = slice_boxes
         fig, axes = plt.subplots(1, 2, figsize=(9.6, 4.8))
         render_slice(axes[0], bscans[sl], (probs[0][sl], probs[1][sl]), thresholds, args, overlay=False)
         axes[0].set_title("B-scan", fontsize=9)
-        render_slice(axes[1], bscans[sl], (probs[0][sl], probs[1][sl]), thresholds, args)
+        render_slice(axes[1], bscans[sl], (probs[0][sl], probs[1][sl]), thresholds, args, boxes=slice_boxes)
         axes[1].set_title("localization", fontsize=9)
         fig.tight_layout()
         out_png = os.path.join(mode_dir, f"bscan_{sl:02d}.png")
         fig.savefig(out_png, dpi=110)
         plt.close(fig)
     print(f"{len(qualifying)} B-scans meet the threshold; overlays in {mode_dir}")
+
+    csv_path = os.path.join(vol_dir, "localization.csv")
+    with open(csv_path, "w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(
+            ["volume", "bscan", "class", "x0_px", "x1_px", "y0_px", "y1_px", "width_px", "width_um", "max_prob"]
+        )
+        writer.writerows(csv_rows)
+    print(f"{len(csv_rows)} bounding boxes written to {csv_path}")
+
+    cls_path = args.cls or os.path.join(os.path.dirname(tiff), f"{stem}_cls.json")
+    cls_summary = {}
+    verdict_bits = []
+    if os.path.isfile(cls_path):
+        with open(cls_path) as f:
+            cls_summary = json.load(f)
+    for name in CLASS_NAMES:
+        entry = cls_summary.get(name) if isinstance(cls_summary, dict) else None
+        if not entry:
+            continue
+        fold_probs = entry.get("per_fold_probs") or []
+        if fold_probs:
+            mean_p = sum(fold_probs) / len(fold_probs)
+            verdict_bits.append(f"{name} {'yes' if entry.get('majority_yes') else 'no'} (mean {mean_p:.2f})")
+    if verdict_bits:
+        print("classification (majority vote): " + "; ".join(verdict_bits))
 
     # per-B-scan confidence profile for both classes
     fig, ax = plt.subplots(figsize=(7.0, 3.6))
@@ -142,7 +204,10 @@ def main():
     ax.set_xlabel("B-scan")
     ax.set_ylabel("max prob")
     ax.set_ylim(0, 1)
-    ax.set_title("per-B-scan segmentation confidence (above cutoff = overlay written)")
+    profile_title = "per-B-scan segmentation confidence (above cutoff = overlay written)"
+    if verdict_bits:
+        profile_title += "\n" + "; ".join(verdict_bits)
+    ax.set_title(profile_title)
     ax.legend(fontsize=8)
     fig.tight_layout()
     fig.savefig(os.path.join(vol_dir, "profile.png"), dpi=110)
@@ -158,7 +223,7 @@ def main():
         fig, axes = plt.subplots(1, max(len(picks), 1), figsize=(4.0 * max(len(picks), 1), 4.2))
         axes = np.atleast_1d(axes)
         for ax, sl in zip(axes, picks):
-            render_slice(ax, bscans[sl], (probs[0][sl], probs[1][sl]), thresholds, args)
+            render_slice(ax, bscans[sl], (probs[0][sl], probs[1][sl]), thresholds, args, boxes=boxes_by_slice.get(sl))
         fig.tight_layout()
         grid_png = os.path.join(mode_dir, "grid.png")
         fig.savefig(grid_png, dpi=110)
