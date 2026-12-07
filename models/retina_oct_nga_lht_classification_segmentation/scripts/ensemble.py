@@ -22,7 +22,19 @@ class FoldEnsemble:
 
     @torch.no_grad()
     def forward_vol(self, x: torch.Tensor):
-        """x: (1, 1, num_frames, H, W). Returns per-fold + ensemble outputs."""
+        """Run all fold models on one volume and combine their outputs.
+
+        Args:
+            x (torch.Tensor): Input volume of shape (1, 1, num_frames, H, W).
+
+        Returns:
+            dict: A top-level ``has_positive`` bool plus, per class (``nga``,
+            ``lht``): ``cls_probs`` (list of 5 per-fold sigmoid probabilities),
+            ``votes`` (list of 5 bools), ``majority_yes`` (bool),
+            ``ensemble_seg`` ((D, H, W) tensor of averaged logits, or None when
+            no majority), and ``per_model_seg`` (list of per-fold (D, H, W)
+            tensors).
+        """
         per_fold_logits, seg_logits = [], []
         for m in self.models:
             m.eval()

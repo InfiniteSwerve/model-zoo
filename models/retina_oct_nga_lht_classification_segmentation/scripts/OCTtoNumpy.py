@@ -1,7 +1,10 @@
-"""
-Based on : https://github.com/uw-biomedical-ml/detectron2-rpd-yb/blob/cb0693f39c9db946354f0b7b4daa38de27aba7d6/detectron2-rpd-pkg/src/detectron2-rpd/datasets/volReader.py
-
-"""
+# Aaron Y. Lee MD MSCI (University of Washington) Copyright 2019
+#
+# Code ported from Markus Mayer's excellent work (https://www5.cs.fau.de/research/software/octseg/)
+#
+# Also thanks to who contributed to the original openVol.m in Markus's project
+#   Radim Kolar, Brno University, Czech Republic
+#   Kris Sheets, Retinal Cell Biology Lab, Neuroscience Center of Excellence, LSU Health Sciences Center, New Orleans
 
 import array
 import codecs
