@@ -1,8 +1,3 @@
-"""Checkpoint loader for the bundle's fold models: remaps flash-attn MHA key
-names to the bundle's flash-free video_vit.Attention naming, resizes position
-embeddings when the checkpoint grid differs from the model (no-op otherwise),
-then strict-loads the state dict."""
-
 import torch
 from pos_embed_interp import interpolate_pos_embed, interpolate_temporal_pos_embed
 

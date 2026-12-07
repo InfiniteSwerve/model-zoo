@@ -1,7 +1,3 @@
-"""The bundle's model: OCTCube-style video ViT encoder (VisionTransformer)
-with a linear 3D decoder head (DecoderLinear3D), self-contained for MONAI
-bundling (no flash-attn; flash-named checkpoint keys are remapped at load)."""
-
 import torch.nn as nn
 import torch.nn.functional as F
 from einops import rearrange
@@ -118,11 +114,7 @@ def ensure_fold_weights(
     models_dir, repo_id="InfiniteSwerve/retina_oct_nga_lht_classification_segmentation", expected_hashes=None
 ):
     """Fetch this variant's fold checkpoints from the Hugging Face hub when
-    they are not present under models_dir.
-
-    Anonymous download of the public repo; huggingface_hub is required only
-    when a download is actually needed. Downloaded checkpoints are
-    sha256-verified against large_files.yml.
+    they are not present under models_dir. Downloaded checkpoints are sha256-verified against large_files.yml.
 
     Args:
         models_dir (str): Directory that must contain fold0.pth ... fold4.pth.

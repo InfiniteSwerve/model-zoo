@@ -1,13 +1,3 @@
-"""5-fold ensemble over the bundle's fold models.
-
-Per class (nga = channel 0, lht = channel 1): the classification probability
-is sigmoid(cls_logit) per fold (independent binary logits, not softmax), the
-vote is prob > 0.5, and the majority decision is >= 3/5 yes. Segmentation:
-per-class channel logits averaged over that class's yes-voting folds only;
-None when no majority. Per-fold probabilities are kept in the output so
-results can be inspected fold by fold.
-"""
-
 import torch
 
 VOTE_THRESHOLD = 3  # of 5

@@ -1,7 +1,3 @@
-"""Positional-embedding interpolation helpers used at checkpoint load time:
-spatial and temporal pos-embed resizing, both no-ops when the checkpoint grid
-already matches the model."""
-
 import torch
 
 

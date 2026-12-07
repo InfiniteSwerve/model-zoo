@@ -1,30 +1,3 @@
-"""Standalone visualization for the bundle's localization output.
-
-Reads the ensemble segmentation TIFF written by the inference config
-(``eval/<volume>_seg.tiff``: channels [nga, lht], pages = B-scans) plus the
-input ``.vol`` file. For every B-scan whose probability meets the display
-cutoff, writes an overlay PNG to ``outputs/<volume>/<mode>/bscan_<index>.png``
-(``<mode>`` is ``bbox`` or ``heatmap``, so the two modes never overwrite each
-other): both classes drawn on the same B-scan -- nGA in green, LHT in red --
-as bounding boxes generated from the thresholded probability maps.
-
-The mode-independent confidence profile is always written to
-``outputs/<volume>/profile.png``; the computed bounding boxes are also
-written in machine-readable form to ``outputs/<volume>/localization.csv``.
-When the inference run's ``<volume>_cls.json`` sits next to the seg TIFF,
-the classification verdict is added to the profile title.
-
-Options: ``--heatmap`` renders probability heatmaps instead of bounding boxes
-(no boxes drawn); ``--grid`` additionally renders one multi-panel overview in
-the current mode's style (``<mode>/grid.png``); ``--no-bbox`` hides the boxes
-in bbox mode.
-
-Only matplotlib, numpy, tifffile and scipy are required (no GPU, no model
-weights). By default the seg TIFF is read from ``<bundle-root>/eval`` and
-outputs are written under ``<bundle-root>/visualizations``; ``--tiff`` and
-``--out`` override.
-"""
-
 import argparse
 import csv
 import json
@@ -83,9 +56,7 @@ def render_slice(ax, bscan, class_probs, thresholds, args, overlay=True, boxes=N
             no_bbox flags).
         overlay (bool): Whether to draw overlays. Defaults to True.
         boxes (dict): Optional precomputed per-class bounding boxes keyed by
-            class name, so callers that already computed them avoid the work;
-            computed from the thresholded probability maps when None.
-            Defaults to None.
+            class name, computed from the thresholded probability maps when None. Defaults to None.
     """
     ax.imshow(bscan, cmap="gray", vmin=0, vmax=1)
     if not overlay:
