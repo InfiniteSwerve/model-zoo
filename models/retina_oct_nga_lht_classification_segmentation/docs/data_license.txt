@@ -1,0 +1,5 @@
+NascentGA (nGA / LHyperT) OCT volumes and annotations are patient-derived
+research data obtained under a data-sharing agreement. They are NOT
+redistributed with this bundle and must not be redistributed in any form.
+Use is limited to the approved research protocol; contact the authors
+for access.

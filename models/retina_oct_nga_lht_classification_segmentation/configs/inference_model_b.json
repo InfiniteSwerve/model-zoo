@@ -1,0 +1,39 @@
+{
+  "_desc_": "MONAI bundle inference config. Classification: sigmoid per class on the 2 encoder-head logits (independent binary, NOT softmax); ensemble decision = majority vote (>=3/5 folds, threshold 0.5). Segmentation: per-class maps from the linear decoder with the bundle's per-fold seg heads (models/seg_head_fold{0..4}.pth); ensemble seg = sigmoid(mean of yes-voters' logits); binarize at the paper's display cutoffs (NGA 0.20, LHT 0.17). VARIANT: model_b (>=125um LHT labels, trilinear preprocessing).",
+  "imports": [
+    "$import os",
+    "$import nga_models",
+    "$import nga_preprocess",
+    "$import load_weights",
+    "$import ensemble"
+  ],
+  "bundle_root": ".",
+  "device": "$torch.device('cuda:0' if torch.cuda.is_available() else 'cpu')",
+  "ckpt_dir": "$os.path.join(@bundle_root, 'models')",
+  "output_dir": "$os.path.join(@bundle_root, 'eval')",
+  "input_vol_path": "$os.environ.get('INPUT_VOL', '')",
+  "network_def": {
+    "_target_": "nga_models.build_model"
+  },
+  "network": "$@network_def.to(@device)",
+  "models": "$nga_models.build_fold_models(@ckpt_dir + '/model_b', apply_seg_heads=True)",
+  "inferer": {
+    "_target_": "SimpleInferer"
+  },
+  "preprocessing": {
+    "_target_": "nga_preprocess.preprocess_vol_trilinear",
+    "path": "@input_vol_path",
+    "num_frames": 48,
+    "input_size": 256,
+    "_desc_": "per-volume min-max [0,1] -> monai Resized trilinear of the whole volume to (48, 256, 256); returns (1, 48, 256, 256)"
+  },
+  "input_tensor": "$@preprocessing.unsqueeze(0)",
+  "inference": {
+    "_target_": "ensemble.FoldEnsemble",
+    "models": "@models",
+    "_desc_": "forward_vol(@input_tensor) -> per-fold probs, votes, majority, yes-voter-averaged seg logits"
+  },
+  "run": [
+    "$print(@inference.forward_vol(@input_tensor))"
+  ]
+}
