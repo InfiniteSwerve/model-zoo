@@ -2,18 +2,17 @@
 
 Reads the ensemble segmentation TIFF written by the inference config
 (``eval/<volume>_seg.tiff``: channels [nga, lht], pages = B-scans) plus the
-input ``.vol`` file, and renders overlay panels: for each selected B-scan, the
-nGA (green) and LHT (red) localizations drawn on the B-scan the model saw --
-as bounding boxes generated from the thresholded probability maps and/or as
-probability heatmaps.
+input ``.vol`` file. For every B-scan whose probability meets the display
+cutoff, writes an overlay PNG to ``outputs/<volume>/bscan_<index>.png``: both
+classes drawn on the same B-scan -- nGA in green, LHT in red -- as bounding
+boxes generated from the thresholded probability maps.
 
-Usage:
-    python scripts/visualize.py --vol /path/to/volume.vol \
-        [--tiff eval/volume_seg.tiff] [--out eval] \
-        [--threshold-nga 0.20] [--threshold-lht 0.17] [--slices 4] \
-        [--heatmap] [--no-bbox]
+Options: ``--heatmap`` renders probability heatmaps instead of bounding boxes
+(no boxes drawn); ``--grid`` additionally renders one multi-panel overview;
+``--no-bbox`` hides the boxes in bbox mode.
 
-Only matplotlib, numpy and tifffile are required (no GPU, no model weights).
+Only matplotlib, numpy, tifffile and scipy are required (no GPU, no model
+weights).
 """
 
 import argparse
@@ -28,7 +27,7 @@ from scipy import ndimage  # noqa: E402
 
 DISPLAY_CUTOFFS = {"nga": 0.20, "lht": 0.17}
 CLASS_NAMES = ("nga", "lht")
-CLASS_COLORS = {"nga": "lime", "lht": "red"}
+CLASS_COLORS = ("lime", "red")
 
 
 def largest_component_bbox(mask):
@@ -46,20 +45,49 @@ def largest_component_bbox(mask):
     return best_box
 
 
+def render_slice(ax, bscan, class_probs, thresholds, args):
+    """Draw one B-scan panel: grayscale image plus both classes' overlays."""
+    ax.imshow(bscan, cmap="gray", vmin=0, vmax=1)
+    title_bits = []
+    for c, name in enumerate(CLASS_NAMES):
+        color = CLASS_COLORS[c]
+        prob_sl = class_probs[c]
+        threshold = thresholds[c]
+        if args.heatmap:
+            heat = np.ma.masked_less(prob_sl, threshold)
+            ax.imshow(heat, cmap="Greens" if c == 0 else "Reds", alpha=0.45)
+        if not args.heatmap and not args.no_bbox:
+            mask = prob_sl > threshold
+            box = largest_component_bbox(mask)
+            if box:
+                x0, x1, y0, y1 = box
+                ax.add_patch(plt.Rectangle((x0, y0), x1 - x0 + 1, y1 - y0 + 1,
+                                           fill=False, edgecolor=color, linewidth=1.6))
+                title_bits.append(f"{name} {(x1 - x0 + 1) * 22.5:.0f} um")
+    if title_bits:
+        ax.set_title(", ".join(title_bits), fontsize=9)
+    ax.set_xticks([])
+    ax.set_yticks([])
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--vol", required=True, help="input .vol used for inference")
     ap.add_argument("--tiff", default=None,
                     help="ensemble seg TIFF (default: eval/<vol-stem>_seg.tiff)")
-    ap.add_argument("--out", default="eval", help="output directory for the overlay PNG")
+    ap.add_argument("--out", default="outputs",
+                    help="base output directory (default: outputs); per-B-scan PNGs "
+                         "land in <out>/<vol-stem>/")
     ap.add_argument("--threshold-nga", type=float, default=DISPLAY_CUTOFFS["nga"])
     ap.add_argument("--threshold-lht", type=float, default=DISPLAY_CUTOFFS["lht"])
-    ap.add_argument("--slices", type=int, default=4,
-                    help="B-scans to render (spread across the above-cutoff span)")
     ap.add_argument("--heatmap", action="store_true",
-                    help="overlay the class probability heatmaps on the B-scans")
+                    help="render probability heatmaps instead of bounding boxes")
     ap.add_argument("--no-bbox", action="store_true",
-                    help="hide the bounding boxes generated from the segmentation")
+                    help="hide the bounding boxes in bbox mode")
+    ap.add_argument("--grid", action="store_true",
+                    help="also render one multi-panel overview figure")
+    ap.add_argument("--slices", type=int, default=4,
+                    help="panels in the overview figure (default 4)")
     args = ap.parse_args()
 
     import nga_preprocess
@@ -70,62 +98,39 @@ def main():
     assert probs.shape[0] == 2, f"expected 2 channels [nga, lht], got {probs.shape}"
     thresholds = (args.threshold_nga, args.threshold_lht)
     masks = [probs[c] > thresholds[c] for c in range(2)]
-
     bscans = nga_preprocess.preprocess_vol(args.vol)[0].numpy()  # (48, H, W) in [0, 1]
 
-    # spread the panels across the union of both classes' above-cutoff spans
-    above = set()
-    for mask_c in masks:
-        above.update(np.where(mask_c.reshape(mask_c.shape[0], -1).sum(axis=1) > 0)[0])
-    if above:
-        above = sorted(above)
-        slices = list(np.unique(np.linspace(above[0], above[-1], args.slices).astype(int)))
-    else:
-        areas = np.stack([m.reshape(m.shape[0], -1).sum(axis=1) for m in masks]).sum(axis=0)
-        slices = list(np.argsort(-areas)[:args.slices])
+    meets = masks[0].reshape(masks[0].shape[0], -1).any(axis=1) | \
+        masks[1].reshape(masks[1].shape[0], -1).any(axis=1)
+    qualifying = np.where(meets)[0]
 
-    out_png = os.path.join(args.out, f"{stem}_overlay.png")
-    os.makedirs(args.out, exist_ok=True)
+    vol_dir = os.path.join(args.out, stem)
+    os.makedirs(vol_dir, exist_ok=True)
+    for sl in qualifying:
+        fig, ax = plt.subplots(figsize=(4.8, 4.8))
+        render_slice(ax, bscans[sl], (probs[0][sl], probs[1][sl]), thresholds, args)
+        fig.tight_layout()
+        out_png = os.path.join(vol_dir, f"bscan_{sl:02d}.png")
+        fig.savefig(out_png, dpi=110)
+        plt.close(fig)
+    print(f"{len(qualifying)} B-scans meet the threshold; overlays in {vol_dir}")
 
-    fig, axes = plt.subplots(1, len(slices) + 1,
-                             figsize=(3.4 * (len(slices) + 1), 3.4))
-    ax_prof = axes[0]
-    for c, name in enumerate(CLASS_NAMES):
-        ax_prof.plot(np.arange(probs.shape[1]), probs[c].max(axis=(1, 2)),
-                     color="lime" if c == 0 else "red", label=name)
-    ax_prof.axhline(thresholds[0], color="gray", linestyle="--", linewidth=0.8)
-    ax_prof.axhline(thresholds[1], color="gray", linestyle=":", linewidth=0.8)
-    ax_prof.set_title("max prob per B-scan", fontsize=9)
-    ax_prof.set_xlabel("B-scan")
-    ax_prof.set_ylabel("max prob")
-    ax_prof.set_ylim(0, 1)
-    ax_prof.legend(fontsize=7)
-
-    for k, sl in enumerate(slices):
-        ax = axes[k + 1]
-        ax.imshow(bscans[sl], cmap="gray", vmin=0, vmax=1)
-        title_bits = []
-        for c, name in enumerate(CLASS_NAMES):
-            color = "lime" if c == 0 else "red"
-            if args.heatmap:
-                heat = np.ma.masked_less(probs[c][sl], thresholds[c])
-                ax.imshow(heat, cmap="Greens" if c == 0 else "Reds", alpha=0.45)
-            if not args.no_bbox:
-                box = largest_component_bbox(masks[c][sl])
-                if box:
-                    x0, x1, y0, y1 = box
-                    ax.add_patch(plt.Rectangle((x0, y0), x1 - x0 + 1, y1 - y0 + 1,
-                                               fill=False, edgecolor=color, linewidth=1.6))
-                    w_um = (x1 - x0 + 1) * 22.5
-                    title_bits.append(f"{name} {w_um:.0f} um")
-        ax.set_title(f"B-scan {sl}" + (": " + ", ".join(title_bits) if title_bits else ""),
-                     fontsize=9)
-        ax.set_xticks([])
-        ax.set_yticks([])
-
-    fig.tight_layout()
-    fig.savefig(out_png, dpi=110)
-    print(f"overlay saved to {out_png}")
+    if args.grid:
+        above = np.where(meets)[0]
+        if len(above):
+            picks = np.unique(np.linspace(above[0], above[-1],
+                                          min(args.slices, len(above))).astype(int))
+        else:
+            picks = []
+        fig, axes = plt.subplots(1, max(len(picks), 1), figsize=(4.0 * max(len(picks), 1), 4.2))
+        axes = np.atleast_1d(axes)
+        for ax, sl in zip(axes, picks):
+            render_slice(ax, bscans[sl], (probs[0][sl], probs[1][sl]), thresholds, args)
+        fig.tight_layout()
+        grid_png = os.path.join(args.out, f"{stem}_grid.png")
+        fig.savefig(grid_png, dpi=110)
+        plt.close(fig)
+        print(f"overview: {grid_png}")
 
 
 if __name__ == "__main__":

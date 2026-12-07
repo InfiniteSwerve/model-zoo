@@ -82,20 +82,18 @@ If the fold weights are not present under `models/`, they are fetched automatica
 repository's Hugging Face hosting (requires `pip install huggingface_hub`).
 
 ### VISUALIZATION
-`scripts/visualize.py` renders the localization output over the B-scans the model saw (no GPU,
-no weights, no annotations required):
+`scripts/visualize.py` renders the localization output for every B-scan whose probability meets
+the display cutoff (no GPU, no weights, no annotations required):
 
 ```bash
-python scripts/visualize.py --vol /path/to/volume.vol \
-    [--tiff eval/<volume>_seg.tiff] [--threshold-nga 0.20] [--threshold-lht 0.17] \
-    [--slices 4] [--heatmap] [--no-bbox]
+python scripts/visualize.py --vol /path/to/volume.vol [--tiff eval/<volume>_seg.tiff]
 ```
 
-It selects B-scans spread across the above-cutoff span of either class and overlays both classes
-on the same B-scan: nGA in green, LHT in red, as bounding boxes generated from the thresholded
-probability maps (largest connected component at the display cutoff) and optionally as
-probability heatmaps (`--heatmap`; `--no-bbox` hides the boxes). A per-B-scan max-probability
-profile with the two cutoffs opens the figure. Requires `matplotlib` and `scipy`.
+It writes `outputs/<volume>/bscan_<index>.png`: both classes overlaid on the same B-scan -- nGA
+in green, LHT in red -- as bounding boxes generated from the thresholded probability maps
+(largest connected component at the display cutoff). `--heatmap` draws probability heatmaps
+instead of boxes, and `--grid` adds a multi-panel overview figure. Requires `matplotlib` and
+`scipy`.
 
 ### THRESHOLDS
 The classification vote threshold (0.5) and the segmentation display cutoffs (nGA 0.20, LHT
