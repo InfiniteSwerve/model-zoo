@@ -2,7 +2,8 @@
   "_desc_": "MONAI bundle inference config. Classification: sigmoid per class on the 2 encoder-head logits (independent binary, NOT softmax); ensemble decision = majority vote (>=3/5 folds, threshold 0.5). Segmentation: per-class maps from the linear decoder; each distributed fold checkpoint already carries its fitted per-fold seg head in decoder.head.*; ensemble seg = sigmoid(mean of yes-voters' logits); binarize at the paper's display cutoffs (NGA 0.20, LHT 0.17). VARIANT: model_125 (>=125um LHT labels, trilinear preprocessing).",
   "imports": [
     "$import os",
-    "$import scripts"
+    "$import scripts",
+    "$import scripts.save_outputs"
   ],
   "bundle_root": ".",
   "device": "$torch.device('cuda:0' if torch.cuda.is_available() else 'cpu')",
@@ -31,6 +32,7 @@
     "_desc_": "forward_vol(@input_tensor) -> per-fold probs, votes, majority, yes-voter-averaged seg logits"
   },
   "run": [
-    "$print(@inference.forward_vol(@input_tensor))"
-  ]
+    "$scripts.save_outputs.run_inference_and_save(@inference, @input_tensor, @output_dir, @input_vol_path)"
+  ],
+  "output_dir": "$os.path.join(@bundle_root, 'eval')"
 }
