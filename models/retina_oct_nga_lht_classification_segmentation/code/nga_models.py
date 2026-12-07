@@ -43,13 +43,13 @@ class DecoderLinear3D(nn.Module):
                 nn.init.constant_(module.bias, 0)
 
     def forward(self, x, vol_size):
-        d, h, w = vol_size  # input shape to the model (d, 256, 256) e.g. d=120
-        grid_size = d // self.t_patch_size, h // self.patch_size, w // self.patch_size
+        D, H, W = vol_size  # input shape to the model (D, 256, 256) e.g. D=120
+        grid_size = D // self.t_patch_size, H // self.patch_size, W // self.patch_size
 
         # Apply linear layer and reshape to 3D
         x = self.head(x)  # patch encodings to patch level class logits [BS, 40x16x16, n_cls]
         x = rearrange(x, "b (d h w) c -> b c d h w", d=grid_size[0], h=grid_size[1], w=grid_size[2])
-        x = F.interpolate(x, size=(d, h, w), mode="trilinear", align_corners=False)
+        x = F.interpolate(x, size=(D, H, W), mode="trilinear", align_corners=False)
 
         return x
 
@@ -82,6 +82,34 @@ def build_model():
     return ViT3DSegmentation(encoder_config=enc, decoder_config=dec)
 
 
+def ensure_fold_weights(models_dir, repo_id="InfiniteSwerve/retina_oct_nga_lht_classification_segmentation"):
+    """Fetch this variant's fold checkpoints from the Hugging Face hub when they
+    are not present under models_dir. No-op when all five are already local.
+    Anonymous download (public repo); requires huggingface_hub only when a
+    download is actually needed."""
+    import os
+    missing = [f"fold{i}.pth" for i in range(5)
+               if not os.path.exists(os.path.join(models_dir, f"fold{i}.pth"))]
+    if not missing:
+        return models_dir
+    variant = os.path.basename(os.path.normpath(models_dir))
+    local_dir = os.path.dirname(os.path.dirname(os.path.abspath(models_dir)))
+    try:
+        from huggingface_hub import snapshot_download
+    except ImportError as e:
+        raise RuntimeError(
+            f"{len(missing)} fold checkpoint(s) missing under {models_dir} and "
+            "huggingface_hub is not installed. Install it (pip install huggingface_hub) "
+            "or download the weights manually as listed in large_files.yml.") from e
+    snapshot_download(repo_id=repo_id, local_dir=local_dir,
+                      allow_patterns=[f"models/{variant}/*"])
+    still = [f for i, f in [(i, f"fold{i}.pth") for i in range(5)]
+             if not os.path.exists(os.path.join(models_dir, f"fold{i}.pth"))]
+    if still:
+        raise RuntimeError(f"download did not produce {still} under {models_dir}")
+    return models_dir
+
+
 def build_fold_models(models_dir, apply_seg_heads=True):
     """Load the bundle's 5 fold checkpoints (models/fold{0..4}.pth) and, when
     apply_seg_heads is True, override each fold's decoder head with the bundle's
@@ -92,12 +120,13 @@ def build_fold_models(models_dir, apply_seg_heads=True):
 
     import torch
 
+    ensure_fold_weights(models_dir)
     out = []
     for i in range(5):
         m = build_model()
         ckpt = os.path.join(models_dir, f"fold{i}.pth")
         if not os.path.exists(ckpt):
-            hits = _glob.glob(os.path.join(models_dir, f"*fold{i}*"))
+            hits = _glob.glob(os.path.join(models_dir, "*fold%d*" % i))
             if not hits:
                 raise FileNotFoundError(f"no checkpoint for fold {i} in {models_dir}")
             ckpt = hits[0]
