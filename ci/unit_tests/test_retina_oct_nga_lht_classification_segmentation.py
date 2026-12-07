@@ -86,11 +86,11 @@ class _StubFold(torch.nn.Module):
 
 class TestNGALHTBundle(unittest.TestCase):
     def test_checkpoint_contract(self):
-        """The distributed model_a fold0 checkpoint, after the flash-key remap
+        """The distributed model_250 fold0 checkpoint, after the flash-key remap
         and pos-embed interpolation, loads into the bundle model with strict
         key-set equality, and its decoder head is the fitted one (non-zero
         bias; the training-time head had exactly zero bias)."""
-        ckpt_path = os.path.join(BUNDLE_ROOT, "models", "model_a", "fold0.pth")
+        ckpt_path = os.path.join(BUNDLE_ROOT, "models", "model_250", "fold0.pth")
         ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=False)
         state = remap_flash_to_nonflash(ckpt["model"])
         model = nga_models.build_model()
@@ -105,7 +105,7 @@ class TestNGALHTBundle(unittest.TestCase):
         """With all five folds present, ensure_fold_weights returns without
         calling the downloader."""
         with tempfile.TemporaryDirectory() as tmp:
-            variant_dir = os.path.join(tmp, "models", "model_a")
+            variant_dir = os.path.join(tmp, "models", "model_250")
             os.makedirs(variant_dir)
             for i in range(FOLD_COUNT):
                 open(os.path.join(variant_dir, f"fold{i}.pth"), "wb").close()
@@ -116,13 +116,13 @@ class TestNGALHTBundle(unittest.TestCase):
         """With folds missing, ensure_fold_weights downloads them via the hub
         and verifies them against the expected hashes."""
         with tempfile.TemporaryDirectory() as tmp:
-            variant_dir = os.path.join(tmp, "models", "model_a")
+            variant_dir = os.path.join(tmp, "models", "model_250")
             os.makedirs(variant_dir)
-            expected = {f"models/model_a/fold{i}.pth": f"{i:064d}" for i in range(FOLD_COUNT)}
+            expected = {f"models/model_250/fold{i}.pth": f"{i:064d}" for i in range(FOLD_COUNT)}
 
             def fake_download(repo_id, local_dir, allow_patterns):
                 for i in range(FOLD_COUNT):
-                    with open(os.path.join(local_dir, "models", "model_a", f"fold{i}.pth"), "wb") as f:
+                    with open(os.path.join(local_dir, "models", "model_250", f"fold{i}.pth"), "wb") as f:
                         payload = bytes([i]) + b"\x00" * 1024
                         f.write(payload)
 
@@ -136,7 +136,7 @@ class TestNGALHTBundle(unittest.TestCase):
                 # derive the expected hashes from it.
                 payloads = {}
                 for i in range(FOLD_COUNT):
-                    payloads[f"models/model_a/fold{i}.pth"] = bytes([i]) + b"\x00" * 1024
+                    payloads[f"models/model_250/fold{i}.pth"] = bytes([i]) + b"\x00" * 1024
                 expected = {k: hashlib.sha256(v).hexdigest() for k, v in payloads.items()}
                 self.assertEqual(nga_models.ensure_fold_weights(variant_dir, expected_hashes=expected), variant_dir)
                 for i in range(FOLD_COUNT):
@@ -145,7 +145,7 @@ class TestNGALHTBundle(unittest.TestCase):
     def test_ensure_fold_weights_raises_on_failed_download(self):
         """A downloader that produces no files raises RuntimeError."""
         with tempfile.TemporaryDirectory() as tmp:
-            variant_dir = os.path.join(tmp, "models", "model_a")
+            variant_dir = os.path.join(tmp, "models", "model_250")
             os.makedirs(variant_dir)
             import huggingface_hub
 
@@ -157,7 +157,7 @@ class TestNGALHTBundle(unittest.TestCase):
         """When huggingface_hub is unavailable and folds are missing, the
         function raises RuntimeError with manual-download guidance."""
         with tempfile.TemporaryDirectory() as tmp:
-            variant_dir = os.path.join(tmp, "models", "model_a")
+            variant_dir = os.path.join(tmp, "models", "model_250")
             os.makedirs(variant_dir)
             with mock.patch.dict(sys.modules, {"huggingface_hub": None}):
                 with self.assertRaises(RuntimeError) as ctx:
@@ -204,12 +204,12 @@ class TestNGALHTBundle(unittest.TestCase):
         self.assertEqual(tuple(out.shape), (1, 48, 256, 256))
 
     def test_configs_wiring(self):
-        """Both shipped configs parse and wire the right components: model_a
-        uses preprocess_vol and the model_a checkpoint dir; model_b uses
-        preprocess_vol_trilinear and model_b; both drive ensemble.FoldEnsemble."""
+        """Both shipped configs parse and wire the right components: model_250
+        uses preprocess_vol and the model_250 checkpoint dir; model_125 uses
+        preprocess_vol_trilinear and model_125; both drive ensemble.FoldEnsemble."""
         for cfg, sub, pre in (
-            ("inference.json", "model_a", "nga_preprocess.preprocess_vol"),
-            ("inference_model_b.json", "model_b", "nga_preprocess.preprocess_vol_trilinear"),
+            ("inference.json", "model_250", "nga_preprocess.preprocess_vol"),
+            ("inference_model_125.json", "model_125", "nga_preprocess.preprocess_vol_trilinear"),
         ):
             parser = ConfigParser()
             parser.read_config(os.path.join(BUNDLE_ROOT, "configs", cfg))
@@ -242,7 +242,7 @@ class TestNGALHTBundle(unittest.TestCase):
         (large files) and forward_vol returns 5 per-fold probs, 5 boolean
         votes and, when a class has the majority, yes-voter-averaged seg
         logits (48, 256, 256)."""
-        for variant in ("model_a", "model_b"):
+        for variant in ("model_250", "model_125"):
             fold_models = nga_models.build_fold_models(
                 os.path.join(BUNDLE_ROOT, "models", variant), apply_seg_heads=False
             )

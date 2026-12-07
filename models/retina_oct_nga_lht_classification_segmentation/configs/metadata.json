@@ -18,7 +18,7 @@
   },
   "name": "retina_oct_nga_lht_classification_segmentation",
   "task": "Binary classification (nascent geographic atrophy, nGA; large hypertransmission, LHyperT) and per-class lesion localization in volumetric retinal OCT",
-  "description": "OCTCube ViT-L multitask model, 5-fold cross-validation ensemble, finetuned on the NascentGA dataset for binary classification of nascent geographic atrophy (nGA) and large hypertransmission (LHyperT) in Heidelberg Spectralis OCT volumes, plus per-class lesion localization maps from a linear decoder over encoder patch embeddings. Two checkpoint variants are provided: model_a (primary; per-slice bilinear preprocessing) and model_b (secondary; monai Resized trilinear whole-volume preprocessing, trained on >=125um-filtered LHT labels). Classification emits two independent binary logits (sigmoid per class, not softmax); the ensemble decision is a majority vote (>=3/5 folds, threshold 0.5). Segmentation maps are localization aids, not pixel-accurate delineations. The distributed checkpoints carry per-fold segmentation head weights (fitted on the training-set annotations, see docs/README.md) already merged into their decoder; the training-time heads were at random initialization.",
+  "description": "OCTCube ViT-L multitask model, 5-fold cross-validation ensemble, finetuned on the NascentGA dataset for binary classification of nascent geographic atrophy (nGA) and large hypertransmission (LHyperT) in Heidelberg Spectralis OCT volumes, plus per-class lesion localization maps from a linear decoder over encoder patch embeddings. Two checkpoint variants are provided: model_250 (primary; per-slice bilinear preprocessing) and model_125 (secondary; monai Resized trilinear whole-volume preprocessing, trained on >=125um-filtered LHT labels). Classification emits two independent binary logits (sigmoid per class, not softmax); the ensemble decision is a majority vote (>=3/5 folds, threshold 0.5). Segmentation maps are localization aids, not pixel-accurate delineations. The distributed checkpoints carry per-fold segmentation head weights (fitted on the training-set annotations, see docs/README.md) already merged into their decoder; the training-time heads were at random initialization.",
   "authors": "Jack Strand (lab); base model OCTCube by Zixuan Liu, Hanwen Xu, Addie Woicik, et al.",
   "copyright": "Bundle code Apache-2.0; OCTCube base model BSD-2-Clause (see docs/OCTCubeM_LICENSE)",
   "data_source": "NascentGA (nGA/LHyperT) patient-derived OCT volumes and annotations; private, not redistributed",
@@ -27,14 +27,14 @@
   "label_classes": "binary volume-level labels (nGA, LHyperT); binary per-slice lesion masks (annotations)",
   "pred_classes": "nGA, LHyperT (two independent sigmoid channels; segmentation maps: nga, lht)",
   "eval_metrics": {
-    "model_a_classification_pooled_val_AUC_nGA": 0.987,
-    "model_a_classification_pooled_val_AUPRC_nGA": 0.958,
-    "model_a_classification_pooled_val_AUC_LHT": 0.948,
-    "model_a_classification_pooled_val_AUPRC_LHT": 0.926,
-    "model_a_localization_slice_AUC_nGA": 0.98,
-    "model_a_localization_slice_AUC_LHT": 0.967,
-    "model_b_localization_slice_AUC_nGA": 0.975,
-    "model_b_localization_slice_AUC_LHT": 0.964
+    "model_250_classification_pooled_val_AUC_nGA": 0.987,
+    "model_250_classification_pooled_val_AUPRC_nGA": 0.958,
+    "model_250_classification_pooled_val_AUC_LHT": 0.948,
+    "model_250_classification_pooled_val_AUPRC_LHT": 0.926,
+    "model_250_localization_slice_AUC_nGA": 0.98,
+    "model_250_localization_slice_AUC_LHT": 0.967,
+    "model_125_localization_slice_AUC_nGA": 0.975,
+    "model_125_localization_slice_AUC_LHT": 0.964
   },
   "intended_use": "Research use only; patient-derived data. Not a medical device. Not cleared or approved for clinical use. Segmentation maps are localization aids (lesion presence/extent), not pixel-accurate delineations.",
   "references": [
@@ -110,7 +110,7 @@
     }
   },
   "segmentation_heads": {
-    "location": "inside the distributed checkpoints: models/model_{a,b}/fold{0..4}.pth -> decoder.head.{weight,bias}",
+    "location": "inside the distributed checkpoints: models/{model_250,model_125}/fold{0..4}.pth -> decoder.head.{weight,bias}",
     "format": "plain float32 tensors (2, 1024) / (2,), loadable with strict load_state_dict",
     "provenance": "Per-fold segmentation head weights fitted against each model's own frozen encoder: patch tokens for the fold's training volumes, targets = NGA and width-filtered LHT annotation masks (supervised-slice convention), solved by deterministic ridge least squares. A fixed per-class bias offset is included so the ensemble seg-map crossover lands on the paper's display cutoffs (NGA 0.20 / LHT 0.17). The training-time heads in the source checkpoints were at random initialization (never optimized) and were replaced at distribution time."
   }

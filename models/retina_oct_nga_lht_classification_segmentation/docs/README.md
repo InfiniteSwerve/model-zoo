@@ -1,4 +1,4 @@
-# Retinal OCT nGA / LHyperT Classification and Lesion Localization
+# nGA and LHyperT Detection and Lesion Localization on Retinal OCT
 
 ### **Authors**
 Jack Strand (lab); base model OCTCube by Zixuan Liu, Hanwen Xu, Addie Woicik, Linda G. Shapiro, Marian Blazes, Yue Wu, Verena Steffen, Catherine Cukras, Cecilia S. Lee, Miao Zhang, Aaron Y. Lee, Sheng Wang
@@ -7,61 +7,99 @@ Jack Strand (lab); base model OCTCube by Zixuan Liu, Hanwen Xu, Addie Woicik, Li
 Classification, Segmentation, OCT, Retina, ViT, Geographic Atrophy, Hypertransmission
 
 ## **Model Description**
-This bundle is a 5-fold cross-validation ensemble of OCTCube ViT-L multitask models finetuned for
-(a) binary classification of **nascent geographic atrophy (nGA)** and **large hypertransmission
-(LHyperT)** in Heidelberg Spectralis OCT volumes, and (b) per-class lesion localization maps from a
-linear decoder over encoder patch embeddings. Classification emits two independent binary logits
-(sigmoid per class, not softmax); the ensemble decision is a majority vote (>=3/5 folds at
-threshold 0.5). Segmentation maps are localization aids.
+This bundle detects **nascent geographic atrophy (nGA)** and **large choroidal signal
+hypertransmission (LHyperT)** in Heidelberg Spectralis OCT volume scans, and produces per-class
+lesion localization maps. It finetunes the OCTCube ViT-L foundation model into a dual-task
+framework: a linear classification head on the encoder's class token emits two independent binary
+logits (sigmoid per class, not softmax), and a linear segmentation decoder over the encoder's patch
+tokens emits per-class logits that are trilinearly upsampled to the volume resolution.
 
-Two checkpoint variants are provided (same architecture, different training/eval pipeline):
-- **model_250** (primary; `configs/inference.json`): per-slice bilinear preprocessing; LHT labels
-  width-filtered at >=250 um.
-- **model_250** (secondary; `configs/inference_model_b.json`): monai Resized trilinear
-  whole-volume preprocessing; LHT labels width-filtered at >=125 um.
+Two checkpoint variants are provided, trained identically except for the hypertransmission label
+definition used by the auxiliary segmentation task and the volume preprocessing at training and
+inference:
+
+- **model_250** (primary; `configs/inference.json`): segmentation labels use hypertransmission
+  lesions >=250 um wide; volumes are handled to 48 B-scans and bilinearly resized to 256 x 256 per
+  slice.
+- **model_125** (secondary; `configs/inference_model_125.json`): segmentation labels use all
+  hypertransmission lesions >=125 um; volumes are resized as a whole with monai trilinear
+  interpolation to (48, 256, 256).
+
+Both variants are 5-fold cross-validation ensembles: the classification decision is a majority
+vote (>=3/5 folds, sigmoid threshold 0.5), and the segmentation output averages the logits of the
+folds that voted positive, followed by a sigmoid.
 
 The distributed checkpoints carry per-fold segmentation head weights fitted on the training-set
-annotations, already merged into their decoder (the training-time heads were random-initialized).
-A fixed per-class bias offset is included so the display thresholds (NGA 0.20 / LHT 0.17) apply
-directly to the ensemble seg maps.
+annotations (deterministic ridge least squares against each fold's frozen encoder), merged into
+the checkpoint's decoder. A fixed per-class bias offset is included so the display thresholds
+(nGA 0.20 / LHT 0.17) apply directly to the ensemble segmentation maps. The training-time decoder
+heads were at random initialization and are not part of the released weights.
 
 ## **Data**
-NascentGA (nGA/LHyperT) patient-derived Heidelberg Spectralis OCT volumes with volume-level binary
-labels and per-slice lesion annotations. Private dataset under a data-sharing agreement; **not
-redistributed**. 5-fold patient-level cross-validation; pooled validation n=719 volumes.
+The models were trained on the NascentGA dataset: patient-derived Heidelberg Spectralis OCT
+volumes from individuals with non-neovascular AMD seen at the Centre for Eye Research Australia,
+with volume-level binary labels and B-scan-level bounding-box annotations for nGA and
+hypertransmission, produced by separate graders for each feature. The dataset is private under a
+data-sharing agreement and is **not redistributed** with this bundle. Training used 719 volumes
+under 5-fold patient-level cross-validation; the ensembles were evaluated on the pooled internal
+validation sets (n=719 volumes across folds).
 
 #### **Preprocessing**
-Per-volume min-max normalization to [0,1]; model_a: slice handling to 48 frames (drop-last for D=49,
-linspace subsample for D>48, repeat-last pad for D<48) then per-slice bilinear resize to 256x256;
-model_b: monai Resized trilinear of the whole volume to (48, 256, 256).
+Per-volume min-max normalization to [0, 1]. model_250: depth handled to 48 B-scans (the final
+slice is dropped for 49-slice volumes, volumes with more slices are subsampled at evenly spaced
+indices, volumes with fewer slices are padded by repeating the final B-scan), then each B-scan is
+bilinearly resized to 256 x 256. model_125: the whole volume is resized with monai trilinear
+interpolation to (48, 256, 256). Random en-face horizontal and vertical flips were applied during
+training only.
 
 ## **Performance**
-Classification (model_a, pooled 5-fold validation, n=719): nGA AUC 0.987 / AUPRC 0.958; LHyperT AUC
-0.948 / AUPRC 0.926. These reproduce the paper's reported numbers from the shipped trunk checkpoints.
-Localization (fitted heads, per-slice AUC vs GT-positive slices, mean over folds): model_a nGA 0.980 /
-LHT 0.967; model_b nGA 0.975 / LHT 0.964. Segmentation maps are used only for localization and visual outputs.
+Classification (model_250, pooled 5-fold validation, n=719 volumes): nGA AUC 0.987 (AUPRC 0.958);
+LHyperT AUC 0.948 (AUPRC 0.926). These values reproduce the paper's reported numbers from the
+shipped weights.
 
-## **Additional Usage Steps**
-Weights are hosted on Hugging Face: https://huggingface.co/InfiniteSwerve/retina_oct_nga_lht_classification_segmentation
+Localization (fitted segmentation heads, per-slice AUC against GT-positive B-scans, mean over
+folds): model_250 nGA 0.980 / LHT 0.967; model_125 nGA 0.975 / LHT 0.964. The segmentation maps
+are used only for localization and visual outputs; they overestimate horizontal lesion extent
+relative to the bounding-box annotations.
 
-Missing fold weights are fetched automatically from this Hugging Face repo on first use
-(requires `pip install huggingface_hub`), or pre-download them per `large_files.yml`.
+## INSTALL
+Tested with python 3.11, torch 2.9.0, monai 1.5.1, timm 1.0.20 and einops 0.8.1 (see
+`configs/metadata.json` for the full dependency list). The fold checkpoints are downloaded
+automatically from this repository's Hugging Face hosting on first use (requires
+`pip install huggingface_hub`), or pre-download them per `large_files.yml` into
+`models/model_250/` and `models/model_125/`.
+
+## USAGE
+Set the input volume and run the ensemble through either config:
 
 ```bash
 export INPUT_VOL=/path/to/volume.vol
-python -m monai.bundle run --config_file configs/inference.json              # model_a
-python -m monai.bundle run --config_file configs/inference_model_b.json      # model_b
+python -m monai.bundle run --config_file configs/inference.json           # model_250
+python -m monai.bundle run --config_file configs/inference_model_125.json # model_125
 ```
 
+The run prints the ensemble output per class (`nga`, `lht`): per-fold sigmoid probabilities,
+per-fold boolean votes, the majority decision, and the yes-voter-averaged segmentation logits
+(48, 256, 256) when that class has the majority. Binarize the segmentation maps at the paper's
+display cutoffs (nGA 0.20 / LHT 0.17); values below these cutoffs are display-level noise, not
+absences.
+
+### THRESHOLDS
+The classification vote threshold (0.5) and the segmentation display cutoffs (nGA 0.20, LHT
+0.17) were derived as sensitivity/specificity crossover points on validation data. The fitted
+segmentation head biases are calibrated so the cutoffs apply directly to the ensemble maps.
+
 ## **System Configuration**
-Single GPU (tested on NVIDIA B300, torch 2.9.0, monai 1.5.1); ~12 GB GPU memory for the 5-fold
-ensemble forward (batch size 1). CPU inference works but is slow (~minutes per volume).
+Inference runs on a single GPU (tested on an NVIDIA B300 with torch 2.9.0); the 5-fold ensemble
+forward uses about 12 GB of GPU memory at batch size 1. CPU inference works but takes minutes per
+volume.
 
 ## **Limitations**
-Research use only; patient-derived data. Not cleared or approved by FDA or any regulatory agency; not
-for clinical use. Trained on a single private cohort (NascentGA); no external validation is bundled.
-Segmentation maps localize lesions but overestimate horizontal extent relative to annotations;
-thresholds (NGA 0.20 / LHT 0.17) are display cutoffs derived on validation data.
+Research use only; patient-derived data. Not cleared or approved by FDA or any regulatory agency;
+not for clinical use. Trained on a single private cohort imaged on one device (Spectralis
+HRA+OCT); generalization to other devices is not established. The segmentation maps localize
+lesions but overestimate horizontal extent relative to the bounding-box annotations, and the
+display cutoffs were derived on internal validation data only.
 
 ## **Citation Info**
 ```
