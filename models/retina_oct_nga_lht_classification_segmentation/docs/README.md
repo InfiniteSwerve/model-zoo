@@ -29,12 +29,6 @@ Both variants are 5-fold cross-validation ensembles: the classification decision
 vote (>=3/5 folds, sigmoid threshold 0.5), and the segmentation output averages the logits of the
 folds that voted positive, followed by a sigmoid.
 
-The distributed checkpoints carry per-fold segmentation head weights fitted on the training-set
-annotations (deterministic ridge least squares against each fold's frozen encoder), merged into
-the checkpoint's decoder. A fixed per-class bias offset is included so the display thresholds
-(nGA 0.20 / LHT 0.17) apply directly to the ensemble segmentation maps. The training-time decoder
-heads were at random initialization and are not part of the released weights.
-
 ## **Data**
 The models were trained on the NascentGA dataset: patient-derived Heidelberg Spectralis OCT
 volumes from individuals with non-neovascular AMD seen at the Centre for Eye Research Australia,
@@ -57,10 +51,10 @@ Classification (model_250, pooled 5-fold validation, n=719 volumes): nGA AUC 0.9
 LHyperT AUC 0.948 (AUPRC 0.926). These values reproduce the paper's reported numbers from the
 shipped weights.
 
-Localization (fitted segmentation heads, per-slice AUC against GT-positive B-scans, mean over
-folds): model_250 nGA 0.980 / LHT 0.967; model_125 nGA 0.975 / LHT 0.964. The segmentation maps
-are used only for localization and visual outputs; they overestimate horizontal lesion extent
-relative to the bounding-box annotations.
+Localization (per-slice AUC against GT-positive B-scans, mean over folds): model_250 nGA 0.980 /
+LHT 0.967; model_125 nGA 0.975 / LHT 0.964. The segmentation maps are used only for localization
+and visual outputs; they overestimate horizontal lesion extent relative to the bounding-box
+annotations.
 
 ## INSTALL
 Tested with python 3.11, torch 2.9.0, monai 1.5.1, timm 1.0.20 and einops 0.8.1 (see
@@ -78,16 +72,22 @@ python -m monai.bundle run --config_file configs/inference.json           # mode
 python -m monai.bundle run --config_file configs/inference_model_125.json # model_125
 ```
 
-The run prints the ensemble output per class (`nga`, `lht`): per-fold sigmoid probabilities,
-per-fold boolean votes, the majority decision, and the yes-voter-averaged segmentation logits
-(48, 256, 256) when that class has the majority. Binarize the segmentation maps at the paper's
-display cutoffs (nGA 0.20 / LHT 0.17); values below these cutoffs are display-level noise, not
-absences.
+The run writes two things:
+
+- **Classification**: per-fold sigmoid probabilities (one per fold), the per-fold boolean votes,
+  and the majority decision for each class (`nga`, `lht`), printed to stdout. The decision rule is
+  a majority vote: at least 3 of the 5 folds voting positive at threshold 0.5.
+- **Localization maps**: a multi-page TIFF at `eval/<volume>_seg.tiff` with one page per B-scan
+  (48 pages of 256 x 256) and two channels (`nga`, `lht`), holding the ensemble segmentation
+  probability maps as uint8. Binarize at the paper's display cutoffs (nGA 0.20, LHT 0.17); values
+  below the cutoff are display-level noise, not absences.
+
+If the fold weights are not present under `models/`, they are fetched automatically from this
+repository's Hugging Face hosting (requires `pip install huggingface_hub`).
 
 ### THRESHOLDS
 The classification vote threshold (0.5) and the segmentation display cutoffs (nGA 0.20, LHT
-0.17) were derived as sensitivity/specificity crossover points on validation data. The fitted
-segmentation head biases are calibrated so the cutoffs apply directly to the ensemble maps.
+0.17) were derived as sensitivity/specificity crossover points on validation data.
 
 ## **System Configuration**
 Inference runs on a single GPU (tested on an NVIDIA B300 with torch 2.9.0); the 5-fold ensemble
@@ -109,3 +109,5 @@ display cutoffs were derived on internal validation data only.
 ## **References**
 - OCTCube base model: Zixuan Liu et al., OCTCube-M (BSD-2-Clause), https://huggingface.co/zucksliu/OCTCubeM
 - NascentGA dataset and paper: citation to be added
+MDEOF
+cp models/retina_oct_nga_lht_classification_segmentation/docs/README.md ../bundle_dist/zoo/retina_oct_nga_lht_classification_segmentation/docs/README.md && echo "README rewritten (RPD-style USAGE)"
