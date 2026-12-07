@@ -1,0 +1,116 @@
+{
+  "schema": "https://github.com/Project-MONAI/MONAI-extra-test-data/releases/download/0.8.1/meta_schema_20240725.json",
+  "version": "0.1.0",
+  "changelog": {
+    "0.1.0": "initial release: 5-fold ensemble, classification + lesion localization heads"
+  },
+  "monai_version": "1.5.1",
+  "pytorch_version": "2.9.0",
+  "numpy_version": "2.3.4",
+  "required_packages_version": {
+    "monai": "1.5.1",
+    "torch": "2.9.0",
+    "numpy": "2.3.4",
+    "einops": "0.8.1",
+    "timm": "1.0.20",
+    "scipy": "1.16.2"
+  },
+  "name": "retina_oct_nga_lht_classification_segmentation",
+  "task": "Binary classification (nascent geographic atrophy, nGA; large hypertransmission, LHyperT) and per-class lesion localization in volumetric retinal OCT",
+  "description": "OCTCube ViT-L multitask model, 5-fold cross-validation ensemble, finetuned on the NascentGA dataset for binary classification of nascent geographic atrophy (nGA) and large hypertransmission (LHyperT) in Heidelberg Spectralis OCT volumes, plus per-class lesion localization maps from a linear decoder over encoder patch embeddings. Two checkpoint variants are provided: model_a (primary; per-slice bilinear preprocessing) and model_b (secondary; monai Resized trilinear whole-volume preprocessing, trained on >=125um-filtered LHT labels). Classification emits two independent binary logits (sigmoid per class, not softmax); the ensemble decision is a majority vote (>=3/5 folds, threshold 0.5). Segmentation maps are localization aids, not pixel-accurate delineations. Trunk checkpoints carry untrained (random-init) decoder heads; the bundle ships per-fold segmentation head weights fitted on the training-set annotations (see docs/README.md) which override them at load time.",
+  "authors": "Jack Strand (lab); base model OCTCube by Zixuan Liu, Hanwen Xu, Addie Woicik, et al.",
+  "copyright": "Bundle code Apache-2.0; OCTCube base model BSD-2-Clause (see docs/OCTCubeM_LICENSE)",
+  "data_source": "NascentGA (nGA/LHyperT) patient-derived OCT volumes and annotations; private, not redistributed",
+  "data_type": "OCT",
+  "image_classes": "grayscale OCT volumes (Heidelberg Spectralis .vol), min-max normalized to [0,1]",
+  "label_classes": "binary volume-level labels (nGA, LHyperT); binary per-slice lesion masks (annotations)",
+  "pred_classes": "nGA, LHyperT (two independent sigmoid channels; segmentation maps: nga, lht)",
+  "eval_metrics": {
+    "model_a_classification_pooled_val_AUC_nGA": 0.987,
+    "model_a_classification_pooled_val_AUPRC_nGA": 0.958,
+    "model_a_classification_pooled_val_AUC_LHT": 0.948,
+    "model_a_classification_pooled_val_AUPRC_LHT": 0.926,
+    "model_a_localization_slice_AUC_nGA": 0.98,
+    "model_a_localization_slice_AUC_LHT": 0.967,
+    "model_b_localization_slice_AUC_nGA": 0.975,
+    "model_b_localization_slice_AUC_LHT": 0.964
+  },
+  "intended_use": "Research use only; patient-derived data. Not a medical device. Not cleared or approved for clinical use. Segmentation maps are localization aids (lesion presence/extent), not pixel-accurate delineations.",
+  "references": [
+    "OCTCube base model: Zixuan Liu et al., OCTCube-M (BSD-2-Clause); weights: https://huggingface.co/zucksliu/OCTCubeM",
+    "NascentGA dataset and paper: (citation to be added with the paper)"
+  ],
+  "network_data_format": {
+    "inputs": {
+      "image": {
+        "type": "image",
+        "format": "dtype=float32, normalized [0,1]",
+        "num_channels": 1,
+        "spatial_shape": [
+          48,
+          256,
+          256
+        ],
+        "dtype": "float32",
+        "value_range": [
+          0.0,
+          1.0
+        ]
+      }
+    },
+    "outputs": {
+      "cls_logits": {
+        "type": "tensor",
+        "format": "2 independent binary logits (nGA, LHyperT)",
+        "num_channels": 2,
+        "spatial_shape": [],
+        "dtype": "float32",
+        "value_range": [
+          -20.0,
+          20.0
+        ]
+      },
+      "seg_logits": {
+        "type": "tensor",
+        "format": "per-class segmentation logits (nga, lht)",
+        "num_channels": 2,
+        "spatial_shape": [
+          48,
+          256,
+          256
+        ],
+        "dtype": "float32",
+        "value_range": [
+          -20.0,
+          20.0
+        ]
+      },
+      "cls_embedding": {
+        "type": "tensor",
+        "format": "encoder class-token embedding",
+        "num_channels": 1024,
+        "spatial_shape": [],
+        "dtype": "float32",
+        "value_range": [
+          -100.0,
+          100.0
+        ]
+      }
+    }
+  },
+  "operating_points": {
+    "classification": "vote threshold 0.5 per fold, ensemble decision = majority >=3/5 per class",
+    "segmentation": {
+      "ensemble_binarization": {
+        "NGA": 0.2,
+        "LHT": 0.17
+      },
+      "note": "0.17 (LHT) / 0.20 (NGA) are the paper's validation-crossover display cutoffs. Fitted head biases carry a fixed per-class offset so the ensemble seg-map crossover lands exactly on these values; sensitivity/specificity are unchanged (monotone per-class logit shift)."
+    }
+  },
+  "segmentation_heads": {
+    "files": "models/model_a/seg_head_fold{0..4}.pth, models/model_b/seg_head_fold{0..4}.pth",
+    "format": "plain float32 state dicts: decoder.head.weight (2, 1024), decoder.head.bias (2,); strict-loadable into the bundle's DecoderLinear3D",
+    "provenance": "Per-fold segmentation head weights fitted against each model's own frozen encoder: patch tokens for the fold's training volumes, targets = NGA and width-filtered LHT annotation masks (supervised-slice convention), solved by deterministic ridge least squares. Model A uses >=250um-filtered LHT masks with bilinear preprocessing; model B uses >=125um-filtered LHT masks with trilinear preprocessing. These are NOT the heads inside the trunk checkpoints (those are at random initialization)."
+  }
+}
