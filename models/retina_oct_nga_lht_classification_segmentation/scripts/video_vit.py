@@ -3,8 +3,8 @@
 
 import torch
 import torch.nn as nn
-from timm.models.layers import to_2tuple
-from timm.models.vision_transformer import DropPath, Mlp
+from timm.layers import to_2tuple
+from timm.layers import DropPath, Mlp
 
 
 class PatchEmbed(nn.Module):

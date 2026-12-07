@@ -1,6 +1,5 @@
 import argparse
 import csv
-import json
 import os
 
 import matplotlib
@@ -90,19 +89,23 @@ def main():
     ap.add_argument("--vol", required=True, help="input .vol used for inference")
     ap.add_argument("--tiff", default=None, help="ensemble seg TIFF (default: <bundle-root>/eval/<vol-stem>_seg.tiff)")
     ap.add_argument(
-        "--cls",
-        default=None,
-        help="classification summary JSON written by the inference run "
-        "(default: <tiff-dir>/<vol-stem>_cls.json; the verdict is omitted when absent)",
-    )
-    ap.add_argument(
         "--out",
         default=None,
         help="base output directory (default: <bundle-root>/visualizations); overlays land in "
         "<out>/<vol-stem>/<mode>/, the profile in <out>/<vol-stem>/",
     )
-    ap.add_argument("--threshold-nga", type=float, default=DISPLAY_CUTOFFS["nga"])
-    ap.add_argument("--threshold-lht", type=float, default=DISPLAY_CUTOFFS["lht"])
+    ap.add_argument(
+        "--threshold-nga",
+        type=float,
+        default=DISPLAY_CUTOFFS["nga"],
+        help="display cutoff for nGA overlays (default: 0.20)",
+    )
+    ap.add_argument(
+        "--threshold-lht",
+        type=float,
+        default=DISPLAY_CUTOFFS["lht"],
+        help="display cutoff for LHT overlays (default: 0.17)",
+    )
     ap.add_argument("--heatmap", action="store_true", help="render probability heatmaps instead of bounding boxes")
     ap.add_argument("--no-bbox", action="store_true", help="hide the bounding boxes in bbox mode")
     ap.add_argument("--grid", action="store_true", help="also render one multi-panel overview figure")
@@ -170,23 +173,6 @@ def main():
         writer.writerows(csv_rows)
     print(f"{len(csv_rows)} bounding boxes written to {csv_path}")
 
-    cls_path = args.cls or os.path.join(os.path.dirname(tiff), f"{stem}_cls.json")
-    cls_summary = {}
-    verdict_bits = []
-    if os.path.isfile(cls_path):
-        with open(cls_path) as f:
-            cls_summary = json.load(f)
-    for name in CLASS_NAMES:
-        entry = cls_summary.get(name) if isinstance(cls_summary, dict) else None
-        if not entry:
-            continue
-        fold_probs = entry.get("per_fold_probs") or []
-        if fold_probs:
-            mean_p = sum(fold_probs) / len(fold_probs)
-            verdict_bits.append(f"{name} {'yes' if entry.get('majority_yes') else 'no'} (mean {mean_p:.2f})")
-    if verdict_bits:
-        print("classification (majority vote): " + "; ".join(verdict_bits))
-
     # per-B-scan confidence profile for both classes
     fig, ax = plt.subplots(figsize=(7.0, 3.6))
     for c, name in enumerate(CLASS_NAMES):
@@ -201,10 +187,7 @@ def main():
     ax.set_xlabel("B-scan")
     ax.set_ylabel("max prob")
     ax.set_ylim(0, 1)
-    profile_title = "per-B-scan segmentation confidence (above cutoff = overlay written)"
-    if verdict_bits:
-        profile_title += "\n" + "; ".join(verdict_bits)
-    ax.set_title(profile_title)
+    ax.set_title("per-B-scan segmentation confidence (above cutoff = overlay written)")
     ax.legend(fontsize=8)
     fig.tight_layout()
     fig.savefig(os.path.join(vol_dir, "profile.png"), dpi=110)
