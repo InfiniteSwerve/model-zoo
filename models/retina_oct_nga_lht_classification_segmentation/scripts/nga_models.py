@@ -82,14 +82,17 @@ def build_model():
     return ViT3DSegmentation(encoder_config=enc, decoder_config=dec)
 
 
-def ensure_fold_weights(models_dir, repo_id="InfiniteSwerve/retina_oct_nga_lht_classification_segmentation"):
+def ensure_fold_weights(
+    models_dir, repo_id="InfiniteSwerve/retina_oct_nga_lht_classification_segmentation", expected_hashes=None
+):
     """Fetch this variant's fold checkpoints from the Hugging Face hub when they
     are not present under models_dir. No-op when all five are already local.
     Anonymous download (public repo); requires huggingface_hub only when a
     download is actually needed."""
+    import hashlib
     import os
-    missing = [f"fold{i}.pth" for i in range(5)
-               if not os.path.exists(os.path.join(models_dir, f"fold{i}.pth"))]
+
+    missing = [f"fold{i}.pth" for i in range(5) if not os.path.exists(os.path.join(models_dir, f"fold{i}.pth"))]
     if not missing:
         return models_dir
     variant = os.path.basename(os.path.normpath(models_dir))
@@ -100,14 +103,50 @@ def ensure_fold_weights(models_dir, repo_id="InfiniteSwerve/retina_oct_nga_lht_c
         raise RuntimeError(
             f"{len(missing)} fold checkpoint(s) missing under {models_dir} and "
             "huggingface_hub is not installed. Install it (pip install huggingface_hub) "
-            "or download the weights manually as listed in large_files.yml.") from e
-    snapshot_download(repo_id=repo_id, local_dir=local_dir,
-                      allow_patterns=[f"models/{variant}/*"])
-    still = [f for i, f in [(i, f"fold{i}.pth") for i in range(5)]
-             if not os.path.exists(os.path.join(models_dir, f"fold{i}.pth"))]
+            "or download the weights manually as listed in large_files.yml."
+        ) from e
+    snapshot_download(repo_id=repo_id, local_dir=local_dir, allow_patterns=[f"models/{variant}/*"])
+    still = [
+        f
+        for i, f in [(i, f"fold{i}.pth") for i in range(5)]
+        if not os.path.exists(os.path.join(models_dir, f"fold{i}.pth"))
+    ]
     if still:
         raise RuntimeError(f"download did not produce {still} under {models_dir}")
+    expected = expected_hashes or _large_file_hashes(os.path.dirname(os.path.dirname(os.path.abspath(models_dir))))
+    for i in range(5):
+        rel = f"models/{variant}/fold{i}.pth"
+        if rel not in expected:
+            continue
+        h = hashlib.sha256()
+        with open(os.path.join(models_dir, f"fold{i}.pth"), "rb") as f:
+            for chunk in iter(lambda: f.read(1 << 22), b""):
+                h.update(chunk)
+        if h.hexdigest() != expected[rel]:
+            raise RuntimeError(
+                f"sha256 mismatch for {rel}: downloaded bytes do not match "
+                "large_files.yml; delete the file and re-download"
+            )
     return models_dir
+
+
+def _large_file_hashes(bundle_root):
+    """Parse large_files.yml into {path: hash_val} (our own fixed two-space layout)."""
+    import os
+    import re
+
+    path = os.path.join(bundle_root, "large_files.yml")
+    text = open(path).read()
+    entries = re.findall(r'path:\s*"([^"]+)"\s*|hash_val:\s*"([0-9a-f]{64})"', text)
+    paths, hashes, out = [], [], {}
+    for p_, h_ in entries:
+        if p_:
+            paths.append(p_)
+        else:
+            hashes.append(h_)
+    for p_, h_ in zip(paths, hashes):
+        out[p_] = h_
+    return out
 
 
 def build_fold_models(models_dir, apply_seg_heads=True):
@@ -117,8 +156,6 @@ def build_fold_models(models_dir, apply_seg_heads=True):
     list of 5 eval-mode models for ensemble.FoldEnsemble."""
     import glob as _glob
     import os
-
-    import torch
 
     ensure_fold_weights(models_dir)
     out = []
@@ -131,7 +168,10 @@ def build_fold_models(models_dir, apply_seg_heads=True):
                 raise FileNotFoundError(f"no checkpoint for fold {i} in {models_dir}")
             ckpt = hits[0]
         model, _ck, _msg = load_finetuned_shim(m, ckpt)
+        model.eval()
         if apply_seg_heads:
+            import torch
+
             head_path = os.path.join(models_dir, f"seg_head_fold{i}.pth")
             if os.path.exists(head_path):
                 head_sd = torch.load(head_path, map_location="cpu", weights_only=True)
@@ -146,3 +186,10 @@ def load_finetuned_shim(model, ckpt_path):
     from load_weights import load_finetuned
 
     return load_finetuned(model, ckpt_path)
+
+
+def build_fold_models_on_device(models_dir, device, apply_seg_heads=False):
+    """build_fold_models + move every fold to `device` (the config layer wires
+    @device here so no $-expression needs to reference the scripts package)."""
+
+    return [m.to(device) for m in build_fold_models(models_dir, apply_seg_heads=apply_seg_heads)]

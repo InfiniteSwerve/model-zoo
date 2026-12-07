@@ -12,12 +12,12 @@ This bundle is a 5-fold cross-validation ensemble of OCTCube ViT-L multitask mod
 (LHyperT)** in Heidelberg Spectralis OCT volumes, and (b) per-class lesion localization maps from a
 linear decoder over encoder patch embeddings. Classification emits two independent binary logits
 (sigmoid per class, not softmax); the ensemble decision is a majority vote (>=3/5 folds at
-threshold 0.5). Segmentation maps are localization aids, not pixel-accurate delineations.
+threshold 0.5). Segmentation maps are localization aids.
 
 Two checkpoint variants are provided (same architecture, different training/eval pipeline):
-- **model_a** (primary; `configs/inference.json`): per-slice bilinear preprocessing; LHT labels
+- **model_250** (primary; `configs/inference.json`): per-slice bilinear preprocessing; LHT labels
   width-filtered at >=250 um.
-- **model_b** (secondary; `configs/inference_model_b.json`): monai Resized trilinear
+- **model_250** (secondary; `configs/inference_model_b.json`): monai Resized trilinear
   whole-volume preprocessing; LHT labels width-filtered at >=125 um.
 
 The distributed checkpoints carry per-fold segmentation head weights fitted on the training-set
