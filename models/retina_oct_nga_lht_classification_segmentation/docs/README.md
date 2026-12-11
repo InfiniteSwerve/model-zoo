@@ -1,7 +1,7 @@
 # nGA and LHyperT Detection and Lesion Localization on Retinal OCT
 
 ### **Authors**
-Jack Strand (lab); base model OCTCube by Zixuan Liu, Hanwen Xu, Addie Woicik, Linda G. Shapiro, Marian Blazes, Yue Wu, Verena Steffen, Catherine Cukras, Cecilia S. Lee, Miao Zhang, Aaron Y. Lee, Sheng Wang
+Jack Strand; base model OCTCube by Zixuan Liu, Hanwen Xu, Addie Woicik, Linda G. Shapiro, Marian Blazes, Yue Wu, Verena Steffen, Catherine Cukras, Cecilia S. Lee, Miao Zhang, Aaron Y. Lee, Sheng Wang
 
 ### **Tags**
 Classification, Segmentation, OCT, Retina, ViT, Geographic Atrophy, Hypertransmission
@@ -34,8 +34,11 @@ The models were trained on the NascentGA dataset: patient-derived Heidelberg Spe
 volumes from individuals with non-neovascular AMD seen at the Centre for Eye Research Australia,
 with volume-level binary labels and B-scan-level bounding-box annotations for nGA and
 hypertransmission, produced by separate graders for each feature. Training used 719 volumes
-under 5-fold patient-level cross-validation; the ensembles were evaluated on the pooled internal
-validation sets (n=719 volumes across folds).
+under 5-fold patient-level cross-validation. Reported metrics are out-of-fold: each volume is
+scored by the single fold that did not train on it, and the per-fold predictions are pooled
+(n=719). They therefore characterize the cross-validated single-fold models, not the shipped
+5-fold ensembles, which have not been evaluated on held-out volumes (an ensemble typically
+performs at least as well as its members, but that has not been measured here).
 
 #### **Preprocessing**
 Per-volume min-max normalization to [0, 1]. model_250: depth handled to 48 B-scans (the final
@@ -46,18 +49,17 @@ interpolation to (48, 256, 256). Random en-face horizontal and vertical flips we
 training only.
 
 ## **Performance**
-Classification (model_250, pooled 5-fold validation, n=719 volumes): nGA AUC 0.987 (AUPRC 0.958);
-LHyperT AUC 0.948 (AUPRC 0.926).
+Classification (out-of-fold pooled predictions, n=719 volumes; model_250): nGA AUC 0.987
+(AUPRC 0.958); LHyperT AUC 0.948 (AUPRC 0.926).
 
-Localization (per-slice AUC against GT-positive B-scans, mean over folds): model_250 nGA 0.980 /
-LHT 0.967; model_125 nGA 0.975 / LHT 0.964. 
+Localization (per-slice AUC against GT-positive B-scans, mean over folds, same out-of-fold
+protocol): model_250 nGA 0.980 / LHT 0.967; model_125 nGA 0.975 / LHT 0.964.
 
 ## INSTALL
-Tested with python 3.11, torch 2.9.0, monai 1.5.1, timm 1.0.20 and einops 0.8.1 (see
-`configs/metadata.json` for the full dependency list). The fold checkpoints are downloaded
-automatically from this repository's Hugging Face hosting on first use (requires
-`pip install huggingface_hub`), or pre-download them per `large_files.yml` into
-`models/model_250/` and `models/model_125/`.
+Tested with python 3.11, torch 2.9.0, monai 1.5.1 and timm 1.0.20 (see `configs/metadata.json` for
+the full dependency list). The fold checkpoints are downloaded automatically from this repository's
+Hugging Face hosting on first use (requires `pip install huggingface_hub`), or pre-download them per
+`large_files.yml` into `models/model_250/` and `models/model_125/`.
 
 ## USAGE
 Run from the bundle directory (`models/retina_oct_nga_lht_classification_segmentation/`) and set the
@@ -69,33 +71,28 @@ python -m monai.bundle run --config_file configs/inference.json           # mode
 python -m monai.bundle run --config_file configs/inference_model_125.json # model_125
 ```
 
-Both configs write to the same `eval/` directory under the same file names, so running one variant
-overwrites the other variant's outputs for the same volume; re-run a config to regenerate its
-outputs.
-
-The run writes two things:
+Each config writes under its own `eval/<variant>/` directory, so the two variants never overwrite
+each other's outputs. The run writes two things:
 
 - **Classification**: per-fold sigmoid probabilities (one per fold) and the majority decision for
-  each class (`nga`, `lht`), printed to stdout and saved to `eval/<volume>_cls.json`. The decision
-  rule is a majority vote: at least 3 of the 5 folds voting positive at threshold 0.5.
-- **Localization maps**: a multi-page TIFF at `eval/<volume>_seg.tiff` with two channels (`nga`,
-  `lht`) of one page per B-scan -- 96 TIFF pages in total (2 x 48 pages of 256 x 256) -- holding
-  the ensemble segmentation probability maps as uint8. Binarize at the paper's display cutoffs
-  (nGA 0.20, LHT 0.17); values below the cutoff are display-level noise, not absences.
-
-If the fold weights are not present under `models/`, they are fetched automatically from this
-repository's Hugging Face hosting (requires `pip install huggingface_hub`).
+  each class (`nga`, `lht`), printed to stdout and saved to `eval/<variant>/<volume>_cls.json`. The
+  decision rule is a majority vote: at least 3 of the 5 folds voting positive at threshold 0.5.
+- **Localization maps**: a multi-page TIFF at `eval/<variant>/<volume>_seg.tiff` with two channels
+  (`nga`, `lht`) of one page per B-scan -- 96 TIFF pages in total (2 x 48 pages of 256 x 256) --
+  holding the ensemble segmentation probability maps as uint8. Binarize at the paper's display
+  cutoffs (nGA 0.20, LHT 0.17); values below the cutoff are display-level noise, not absences.
 
 ### VISUALIZATION
 `scripts/visualize.py` renders the localization output for every B-scan whose probability meets
 the display cutoff (no GPU, no weights, no annotations required):
 
 ```bash
-python scripts/visualize.py --vol /path/to/volume.vol [--tiff eval/<volume>_seg.tiff]
+python scripts/visualize.py --vol /path/to/volume.vol [--variant model_125] [--tiff eval/model_250/<volume>_seg.tiff]
 ```
 
-By default it reads the seg TIFF from the bundle's `eval/` directory and writes to `visualizations/`
-under the bundle root (pass `--tiff` / `--out` to point elsewhere). The displayed B-scans must come
+By default it reads the seg TIFF from the bundle's `eval/model_250/` directory (`--variant
+model_125` selects `eval/model_125/`) and writes to `visualizations/` under the bundle root (pass
+`--tiff` / `--out` to point elsewhere). The displayed B-scans must come
 from the same preprocessing used at inference: `--preprocess bilinear` (default) matches model_250;
 pass `--preprocess trilinear` when visualizing model_125 outputs (requires `monai`). It writes
 `visualizations/<volume>/`:
@@ -130,6 +127,12 @@ not for clinical use. Trained on a single private cohort imaged on one device (S
 HRA+OCT); generalization to other devices is not established. The segmentation maps localize
 lesions but overestimate horizontal extent relative to the bounding-box annotations, and the
 display cutoffs were derived on internal validation data only.
+
+## **License**
+The bundle code is Apache-2.0 (`LICENSE`); `scripts/vit_encoder.py` is partly derived from OCTCube
+and remains BSD-2-Clause, as are the encoder weights, which are finetuned from the OCTCube base
+model (both covered by `docs/OCTCubeM_LICENSE`). The NascentGA data is not redistributed (see
+`docs/data_license.txt`).
 
 ## **Citation Info**
 ```
