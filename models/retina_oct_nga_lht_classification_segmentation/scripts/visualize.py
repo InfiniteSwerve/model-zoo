@@ -104,9 +104,10 @@ def main():
     ap.add_argument(
         "--preprocess",
         choices=("bilinear", "trilinear"),
-        default="bilinear",
-        help="preprocessing used for the seg TIFF's B-scans: bilinear slice "
-        "handling (model_250, default) or trilinear whole-volume resize (model_125)",
+        default=None,
+        help="override the preprocessing used for the displayed B-scans; by "
+        "default it follows --variant (model_250: bilinear slice handling, "
+        "model_125: trilinear whole-volume resize)",
     )
     ap.add_argument(
         "--threshold-nga",
@@ -134,7 +135,8 @@ def main():
     assert probs.shape[0] == 2, f"expected 2 channels [nga, lht], got {probs.shape}"
     thresholds = (args.threshold_nga, args.threshold_lht)
     masks = [probs[c] > thresholds[c] for c in range(2)]
-    if args.preprocess == "trilinear":
+    preprocess = args.preprocess or ("trilinear" if args.variant == "model_125" else "bilinear")
+    if preprocess == "trilinear":
         bscans = nga_preprocess.preprocess_vol_trilinear(
             args.vol, nga_preprocess.NUM_FRAMES, nga_preprocess.INPUT_SIZE
         )[0].numpy()
