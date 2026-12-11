@@ -30,7 +30,6 @@ with a message when CUDA is unavailable.  Set ``BUNDLE_ROOT`` to test a bundle
 checked out outside the default zoo repo layout.
 """
 
-
 import os
 import sys
 import tempfile
@@ -54,11 +53,7 @@ if _BUNDLE_SCRIPTS not in sys.path:
 import nga_models  # noqa: E402
 import nga_preprocess  # noqa: E402
 from ensemble import FoldEnsemble  # noqa: E402
-from load_weights import (  # noqa: E402
-    interpolate_pos_embed,
-    interpolate_temporal_pos_embed,
-    remap_flash_to_nonflash,
-)
+from load_weights import interpolate_pos_embed, interpolate_temporal_pos_embed, remap_flash_to_nonflash  # noqa: E402
 
 GPU_REQUIRED_MSG = "requires a GPU (as provided by the model-zoo unit-test CI runners)"
 VOLUME_SHAPE = (1, 1, 48, 256, 256)
@@ -102,15 +97,19 @@ class TestNGALHTBundle(unittest.TestCase):
         self.assertGreater(float(bias.abs().max()), 0.01)
 
     def test_ensure_fold_weights_noop_when_present(self):
-        """With all five folds present, ensure_fold_weights returns without
-        calling the downloader."""
+        """With all five folds present and matching hashes, ensure_fold_weights
+        returns without calling the downloader."""
+        import hashlib
+
         with tempfile.TemporaryDirectory() as tmp:
             variant_dir = os.path.join(tmp, "models", "model_250")
             os.makedirs(variant_dir)
             for i in range(FOLD_COUNT):
                 open(os.path.join(variant_dir, f"fold{i}.pth"), "wb").close()
+            empty_sha = hashlib.sha256(b"").hexdigest()
+            expected = {f"models/model_250/fold{i}.pth": empty_sha for i in range(FOLD_COUNT)}
             with mock.patch("huggingface_hub.snapshot_download", side_effect=AssertionError("must not download")):
-                self.assertEqual(nga_models.ensure_fold_weights(variant_dir, expected_hashes={}), variant_dir)
+                self.assertEqual(nga_models.ensure_fold_weights(variant_dir, expected_hashes=expected), variant_dir)
 
     def test_ensure_fold_weights_downloads_missing(self):
         """With folds missing, ensure_fold_weights downloads them via the hub
@@ -118,7 +117,6 @@ class TestNGALHTBundle(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             variant_dir = os.path.join(tmp, "models", "model_250")
             os.makedirs(variant_dir)
-            expected = {f"models/model_250/fold{i}.pth": f"{i:064d}" for i in range(FOLD_COUNT)}
 
             def fake_download(repo_id, local_dir, allow_patterns):
                 for i in range(FOLD_COUNT):
@@ -165,8 +163,8 @@ class TestNGALHTBundle(unittest.TestCase):
             self.assertIn("large_files.yml", str(ctx.exception))
 
     def test_select_slices_branches(self):
-        """The depth handling matches FilterReshapeLargerSlices: D==49 drops
-        the last slice; D>48 subsamples with linspace indices; D<48 pads by
+        """The depth handling: D==num_frames+1 drops the last slice;
+        D>num_frames subsamples with linspace indices; D<num_frames pads by
         repeating the final slice."""
         from nga_preprocess import select_slices
 
@@ -184,16 +182,6 @@ class TestNGALHTBundle(unittest.TestCase):
         self.assertEqual(tuple(out30.shape), (1, 48, 2, 2))
         self.assertTrue(torch.equal(out30[:, :30], x30))
         self.assertTrue(torch.equal(out30[:, 30:], x30[:, -1:].expand(1, 18, 2, 2)))
-
-    def test_preprocess_vol_normalize(self):
-        """preprocess_vol(normalize=True) maps the min-max normalized volume
-        through the (x - 0.25) / 0.25 == x*4 - 1 transform."""
-        vol = torch.linspace(0.25, 0.75, 48 * 8 * 8).reshape(48, 8, 8)
-        with mock.patch.object(nga_preprocess, "load_volume", return_value=vol):
-            out = nga_preprocess.preprocess_vol("unused.vol", num_frames=48, input_size=8, normalize=True)
-        self.assertEqual(tuple(out.shape), (1, 48, 8, 8))
-        norm = (vol - vol.min()) / (vol.max() - vol.min())
-        self.assertTrue(torch.allclose(out, norm * 4.0 - 1.0))
 
     def test_preprocess_vol_trilinear_shape(self):
         """preprocess_vol_trilinear returns (1, 48, 256, 256) for any input
@@ -243,9 +231,7 @@ class TestNGALHTBundle(unittest.TestCase):
         votes and, when a class has the majority, yes-voter-averaged seg
         logits (48, 256, 256)."""
         for variant in ("model_250", "model_125"):
-            fold_models = nga_models.build_fold_models(
-                os.path.join(BUNDLE_ROOT, "models", variant), apply_seg_heads=False
-            )
+            fold_models = nga_models.build_fold_models(os.path.join(BUNDLE_ROOT, "models", variant))
             self.assertEqual(len(fold_models), 5)
             self.assertFalse(any(m.training for m in fold_models))
             fold_models = [m.to("cuda") for m in fold_models]

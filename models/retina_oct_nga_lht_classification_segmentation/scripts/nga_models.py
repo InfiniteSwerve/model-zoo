@@ -5,20 +5,16 @@ from vit_encoder_multitask import VisionTransformer
 
 
 class ViT3DSegmentation(nn.Module):
-    def __init__(self, encoder_config, decoder_config, use_convnext=False):
+    def __init__(self, encoder_config, decoder_config):
         """Assemble the encoder and decoder.
 
         Args:
             encoder_config (dict): Keyword config for VisionTransformer
                 (see config_multitask.py).
             decoder_config (dict): Keyword config for DecoderLinear3D.
-            use_convnext (bool): Unsupported; only the linear decoder ships
-                with the bundle. Defaults to False.
         """
         super().__init__()
         self.encoder = VisionTransformer(**encoder_config)  # includes the class token
-        if use_convnext:
-            raise NotImplementedError("use_convnext=True not bundled (checkpoints use the linear decoder)")
         self.decoder = DecoderLinear3D(**decoder_config)
 
     def forward(self, x):
@@ -39,7 +35,7 @@ class ViT3DSegmentation(nn.Module):
 
 
 class DecoderLinear3D(nn.Module):
-    def __init__(self, n_cls, patch_size, t_patch_size, d_encoder, d_decoder, decoder_nheads, decoder_cls_embed):
+    def __init__(self, n_cls, patch_size, t_patch_size, d_encoder):
         """Linear 3D decoder head.
 
         Args:
@@ -47,12 +43,6 @@ class DecoderLinear3D(nn.Module):
             patch_size (int): Spatial patch size of the encoder.
             t_patch_size (int): Temporal patch size of the encoder.
             d_encoder (int): Encoder embedding dimension.
-            d_decoder (int): Accepted for config compatibility; unused by the
-                linear head.
-            decoder_nheads (int): Accepted for config compatibility; unused by
-                the linear head.
-            decoder_cls_embed (bool): Whether the encoder prepends a class
-                token to the patch sequence.
         """
         super().__init__()
         self.d_encoder = d_encoder
@@ -91,8 +81,8 @@ class DecoderLinear3D(nn.Module):
 
 def build_model():
     """Bundle entry point: encoder/decoder configs from config_multitask with
-    the inference overrides num_frames=48, n_cls=2, decoder_cls_embed=True;
-    flash-attn forced off (flash-named checkpoint keys are remapped at load)."""
+    the inference overrides num_frames=48 and n_cls=2; flash-named checkpoint
+    keys are remapped at load time (see load_weights)."""
     import sys
     from pathlib import Path
 
@@ -104,9 +94,7 @@ def build_model():
     enc = dict(encoder_config)
     dec = dict(decoder_config)
     enc["num_frames"] = 48
-    enc["use_flash_attn"] = False
     dec["n_cls"] = 2
-    dec["decoder_cls_embed"] = True
     return ViT3DSegmentation(encoder_config=enc, decoder_config=dec)
 
 
@@ -184,20 +172,17 @@ def _large_file_hashes(bundle_root):
     return out
 
 
-def build_fold_models(models_dir, apply_seg_heads=True):
+def build_fold_models(models_dir):
     """Load the bundle's 5 fold checkpoints (models/fold{0..4}.pth).
 
     Args:
         models_dir (str): Directory holding the fold checkpoints; fetched from
             Hugging Face when missing (see ensure_fold_weights).
-        apply_seg_heads (bool): When True, also load `seg_head_fold{f}.pth`
-            files from models_dir when present. Defaults to True.
 
     Returns:
         list: Five eval-mode ViT3DSegmentation models, one per fold, ready for
             ensemble.FoldEnsemble.
     """
-    import glob as _glob
     import os
 
     ensure_fold_weights(models_dir)
@@ -205,22 +190,8 @@ def build_fold_models(models_dir, apply_seg_heads=True):
     for i in range(5):
         m = build_model()
         ckpt = os.path.join(models_dir, f"fold{i}.pth")
-        if not os.path.exists(ckpt):
-            hits = _glob.glob(os.path.join(models_dir, "*fold%d*" % i))
-            if not hits:
-                raise FileNotFoundError(f"no checkpoint for fold {i} in {models_dir}")
-            ckpt = hits[0]
         model, _ck, _msg = load_finetuned_shim(m, ckpt)
         model.eval()
-        if apply_seg_heads:
-            import torch
-
-            head_path = os.path.join(models_dir, f"seg_head_fold{i}.pth")
-            if os.path.exists(head_path):
-                head_sd = torch.load(head_path, map_location="cpu", weights_only=True)
-                missing, unexpected = model.load_state_dict(head_sd, strict=False)
-                assert not unexpected, unexpected
-                assert all(k.startswith("encoder.") for k in missing), missing
         out.append(model)
     return out
 
@@ -240,17 +211,14 @@ def load_finetuned_shim(model, ckpt_path):
     return load_finetuned(model, ckpt_path)
 
 
-def build_fold_models_on_device(models_dir, device, apply_seg_heads=False):
+def build_fold_models_on_device(models_dir, device):
     """build_fold_models + move every fold to `device`.
 
     Args:
         models_dir (str): Directory holding the fold checkpoints.
         device (str or torch.device): Device the models are moved to.
-        apply_seg_heads (bool): Passed through to build_fold_models.
-            Defaults to False.
 
     Returns:
         list: Five models on `device`.
     """
-
-    return [m.to(device) for m in build_fold_models(models_dir, apply_seg_heads=apply_seg_heads)]
+    return [m.to(device) for m in build_fold_models(models_dir)]

@@ -15,8 +15,7 @@
   "models": {
     "_target_": "scripts.nga_models.build_fold_models_on_device",
     "models_dir": "$@ckpt_dir + '/model_250'",
-    "device": "@device",
-    "apply_seg_heads": false
+    "device": "@device"
   },
   "preprocessing": {
     "_target_": "scripts.nga_preprocess.preprocess_vol",

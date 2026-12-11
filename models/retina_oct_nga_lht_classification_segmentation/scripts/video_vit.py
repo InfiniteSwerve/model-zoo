@@ -3,8 +3,7 @@
 
 import torch
 import torch.nn as nn
-from timm.layers import to_2tuple
-from timm.layers import DropPath, Mlp
+from timm.layers import DropPath, Mlp, to_2tuple
 
 
 class PatchEmbed(nn.Module):
@@ -79,11 +78,8 @@ class Attention(nn.Module):
         k = self.k(x).reshape(b, n, self.num_heads, c // self.num_heads).permute(0, 2, 1, 3)
         v = self.v(x).reshape(b, n, self.num_heads, c // self.num_heads).permute(0, 2, 1, 3)
 
-        attn = (q @ k.transpose(-2, -1)) * self.scale
-
-        attn = attn.softmax(dim=-1)
-
-        x = (attn @ v).transpose(1, 2).reshape(b, n, c)
+        x = torch.nn.functional.scaled_dot_product_attention(q, k, v, scale=self.scale)
+        x = x.transpose(1, 2).reshape(b, n, c)
         x = self.proj(x)
         x = self.proj_drop(x)
         x = x.view(b, -1, c)

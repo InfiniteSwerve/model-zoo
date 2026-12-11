@@ -11,13 +11,10 @@
 # MAE_ST: https://github.com/facebookresearch/mae_st
 # --------------------------------------------------------
 
-import re
-from collections import OrderedDict
 from functools import partial
 
 import torch
 import torch.nn as nn
-from einops import rearrange
 from video_vit import Attention, Block, PatchEmbed
 
 
@@ -46,7 +43,6 @@ class VisionTransformer(nn.Module):
         sep_pos_embed=False,
         cls_embed=True,
         global_pool=False,
-        use_flash_attn=False,
         **kwargs,
     ):
         super().__init__()
@@ -78,50 +74,21 @@ class VisionTransformer(nn.Module):
 
         dpr = [x.item() for x in torch.linspace(0, drop_path_rate, depth)]  # stochastic depth decay rule
 
-        self.use_flash_attn = use_flash_attn
-        if use_flash_attn:
-            from flash_attn.models.vit import create_block  # lazy: GPU-only dep
-
-            self.blocks = nn.ModuleList(
-                [
-                    create_block(
-                        embed_dim,
-                        num_heads,
-                        mlp_ratio,
-                        not no_qkv_bias,
-                        drop_rate,
-                        attn_drop_rate,
-                        drop_path1=dpr[i - 1] if i > 0 else 0.0,
-                        drop_path2=dpr[i],
-                        norm_layer=norm_layer,
-                        act_layer=nn.GELU,
-                        use_flash_attn=use_flash_attn,
-                        fused_bias_fc=False,
-                        fused_mlp=False,
-                        fused_dropout_add_ln=False,
-                        layer_idx=i,
-                        n_layer=depth,
-                        last_layer_subset=False,
-                    )
-                    for i in range(depth)
-                ]
-            )
-        else:
-            self.blocks = nn.ModuleList(
-                [
-                    Block(
-                        embed_dim,
-                        num_heads,
-                        mlp_ratio,
-                        qkv_bias=not no_qkv_bias,
-                        qk_scale=None,
-                        norm_layer=norm_layer,
-                        drop_path=dpr[i],
-                        attn_func=partial(Attention, input_size=self.patch_embed.input_size),
-                    )
-                    for i in range(depth)
-                ]
-            )
+        self.blocks = nn.ModuleList(
+            [
+                Block(
+                    embed_dim,
+                    num_heads,
+                    mlp_ratio,
+                    qkv_bias=not no_qkv_bias,
+                    qk_scale=None,
+                    norm_layer=norm_layer,
+                    drop_path=dpr[i],
+                    attn_func=partial(Attention, input_size=self.patch_embed.input_size),
+                )
+                for i in range(depth)
+            ]
+        )
         self.norm = norm_layer(embed_dim)
 
         # --------------------------------------------------------------------------
@@ -175,15 +142,9 @@ class VisionTransformer(nn.Module):
 
         # apply Transformer blocks
         hidden_states_list = []
-        if self.use_flash_attn:
-            residual = None
-            for blk in self.blocks:
-                x, residual = blk(x, residual)
-                hidden_states_list.append(x)
-        else:
-            for blk in self.blocks:
-                x = blk(x)
-                hidden_states_list.append(x)
+        for blk in self.blocks:
+            x = blk(x)
+            hidden_states_list.append(x)
 
         if requires_t_shape:
             x = x.view([n, t * l, c])
@@ -201,94 +162,3 @@ class VisionTransformer(nn.Module):
         x_ = self.head(x_)
 
         return x_, x
-
-    def load_state_dict_to_backbone(self, state_dict, strict=False, filter_keys=None):
-        if "patch_embed.proj.weight" in state_dict:
-            patch_embed_weight = state_dict["patch_embed.proj.weight"]
-            if patch_embed_weight.dim() == 4:
-                # convert from Conv2d to Linear
-                state_dict["patch_embed.proj.weight"] = rearrange(patch_embed_weight, "o c h w -> o (c h w)")
-        else:
-            print("Skip loading patch_embed.proj.weight")
-
-        def key_mapping_attn(key):
-            key = re.sub(r"blocks.(\d+).attn.proj.", r"blocks.\1.mixer.out_proj.", key)
-            return key
-
-        state_dict = OrderedDict((key_mapping_attn(k), v) for k, v in state_dict.items())
-        n_layer = len(self.blocks)
-        # Convert from Wqkv to Wq and Wkv for cross attention (last layer)
-        for i in range(n_layer):
-            wq, wk, wv = (
-                state_dict.pop(f"blocks.{i}.attn.q.weight"),
-                state_dict.pop(f"blocks.{i}.attn.k.weight"),
-                state_dict.pop(f"blocks.{i}.attn.v.weight"),
-            )
-            bq, bk, bv = (
-                state_dict.pop(f"blocks.{i}.attn.q.bias"),
-                state_dict.pop(f"blocks.{i}.attn.k.bias"),
-                state_dict.pop(f"blocks.{i}.attn.v.bias"),
-            )
-            wqkv = torch.cat([wq, wk, wv], dim=0)
-            bqkv = torch.cat([bq, bk, bv], dim=0)
-            state_dict[f"blocks.{i}.mixer.Wqkv.weight"] = wqkv
-            state_dict[f"blocks.{i}.mixer.Wqkv.bias"] = bqkv
-
-        # filter out pos_embed and patch_embed
-        if filter_keys is None:
-            filter_keys = []
-        state_dict = {k: v for k, v in state_dict.items() if not any([f in k for f in filter_keys])}
-        return super().load_state_dict(state_dict, strict=strict)
-
-
-def vit_base_patch16(**kwargs):
-    model = VisionTransformer(
-        patch_size=16,
-        embed_dim=768,
-        depth=12,
-        num_heads=12,
-        mlp_ratio=4,
-        norm_layer=partial(nn.LayerNorm, eps=1e-6),
-        **kwargs,
-    )
-    return model
-
-
-def flash_attn_vit_large_patch16(**kwargs):
-    model = VisionTransformer(
-        patch_size=16,
-        embed_dim=1024,
-        depth=24,
-        num_heads=16,
-        mlp_ratio=4,
-        norm_layer=partial(nn.LayerNorm, eps=1e-6),
-        use_flash_attn=True,
-        **kwargs,
-    )
-    return model
-
-
-def vit_large_patch16(**kwargs):
-    model = VisionTransformer(
-        patch_size=16,
-        embed_dim=1024,
-        depth=24,
-        num_heads=16,
-        mlp_ratio=4,
-        norm_layer=partial(nn.LayerNorm, eps=1e-6),
-        **kwargs,
-    )
-    return model
-
-
-def vit_huge_patch14(**kwargs):
-    model = VisionTransformer(
-        patch_size=16,
-        embed_dim=1280,
-        depth=32,
-        num_heads=16,
-        mlp_ratio=4,
-        norm_layer=partial(nn.LayerNorm, eps=1e-6),
-        **kwargs,
-    )
-    return model
