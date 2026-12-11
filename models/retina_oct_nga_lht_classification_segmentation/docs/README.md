@@ -79,8 +79,8 @@ each other's outputs. The run writes two things:
   decision rule is a majority vote: at least 3 of the 5 folds voting positive at threshold 0.5.
 - **Localization maps**: a multi-page TIFF at `eval/<variant>/<volume>_seg.tiff` with two channels
   (`nga`, `lht`) of one page per B-scan -- 96 TIFF pages in total (2 x 48 pages of 256 x 256) --
-  holding the ensemble segmentation probability maps as uint8. Binarize at the paper's display
-  cutoffs (nGA 0.20, LHT 0.17); values below the cutoff are display-level noise, not absences.
+  holding the ensemble segmentation probability maps as uint8. Binarize at the display cutoffs
+  (0.55 for both classes); values below the cutoff are display-level noise, not absences.
 
 ### VISUALIZATION
 `scripts/visualize.py` renders the localization output for every B-scan whose probability meets
@@ -113,8 +113,9 @@ Requires `matplotlib` and `scipy`.
 
 ### THRESHOLDS
 Classification uses a majority vote of the per-fold sigmoid probabilities at the standard 0.5
-threshold. The segmentation display cutoffs (nGA 0.20, LHT 0.17) were derived as
-sensitivity/specificity crossover points on validation data.
+threshold. The segmentation display cutoffs (0.55 for both classes) are the
+sensitivity/specificity crossover points of the ensemble segmentation maps on the out-of-fold
+validation volumes.
 
 ## **System Configuration**
 Inference runs on a single GPU (tested on an NVIDIA B300 with torch 2.9.0); the 5-fold ensemble

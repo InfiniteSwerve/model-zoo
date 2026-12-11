@@ -36,7 +36,7 @@ def load_finetuned(model, ckpt_path: str, map_location="cpu"):
     Returns:
         tuple: (model, checkpoint dict, load_state_dict message).
     """
-    ckpt = torch.load(ckpt_path, map_location=map_location, weights_only=False)
+    ckpt = torch.load(ckpt_path, map_location=map_location, weights_only=True)
     state = ckpt["model"] if "model" in ckpt else ckpt
     state = remap_flash_to_nonflash(state)
     if "pos_embed_temporal" in state:

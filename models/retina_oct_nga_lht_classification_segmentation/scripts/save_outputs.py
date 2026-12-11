@@ -60,7 +60,7 @@ def run_inference_and_save(ensemble, input_tensor, output_dir, input_vol_path):
         print(f"{name}: per-fold probs {probs}, majority " f"{'yes' if out[name]['majority_yes'] else 'no'}")
     print(
         f"segmentation maps saved to {os.path.join(output_dir, f'{vol_id}_seg.tiff')} "
-        f"(channels [nga, lht], display cutoffs nGA 0.20 / LHT 0.17)"
+        f"(channels [nga, lht], display cutoffs nGA 0.55 / LHT 0.55)"
     )
     print(f"classification summary saved to {cls_path}")
     return out

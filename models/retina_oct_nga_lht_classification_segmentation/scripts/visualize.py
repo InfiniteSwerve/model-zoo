@@ -10,7 +10,7 @@ import numpy as np  # noqa: E402
 import tifffile  # noqa: E402
 from scipy import ndimage  # noqa: E402
 
-DISPLAY_CUTOFFS = {"nga": 0.20, "lht": 0.17}
+DISPLAY_CUTOFFS = {"nga": 0.55, "lht": 0.55}
 CLASS_NAMES = ("nga", "lht")
 CLASS_COLORS = ("lime", "red")
 BUNDLE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -113,13 +113,13 @@ def main():
         "--threshold-nga",
         type=float,
         default=DISPLAY_CUTOFFS["nga"],
-        help="display cutoff for nGA overlays (default: 0.20)",
+        help="display cutoff for nGA overlays (default: 0.55)",
     )
     ap.add_argument(
         "--threshold-lht",
         type=float,
         default=DISPLAY_CUTOFFS["lht"],
-        help="display cutoff for LHT overlays (default: 0.17)",
+        help="display cutoff for LHT overlays (default: 0.55)",
     )
     ap.add_argument("--heatmap", action="store_true", help="render probability heatmaps instead of bounding boxes")
     ap.add_argument("--no-bbox", action="store_true", help="hide the bounding boxes in bbox mode")
