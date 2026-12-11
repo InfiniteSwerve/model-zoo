@@ -23,7 +23,7 @@
   "task": "Binary classification (nascent geographic atrophy, nGA; large hypertransmission, LHyperT) and per-class lesion localization in volumetric retinal OCT",
   "description": "OCTCube ViT-L multitask model, 5-fold cross-validation ensemble, finetuned on the NascentGA dataset for binary classification of nascent geographic atrophy (nGA) and large choroidal signal hypertransmission (LHyperT) in Heidelberg Spectralis OCT volumes, plus per-class lesion localization maps from a linear decoder over encoder patch embeddings. Two checkpoint variants are provided: model_250 (primary; per-slice bilinear preprocessing) and model_125 (secondary; monai Resized trilinear whole-volume preprocessing, trained on >=125um-filtered LHT labels). Classification emits two independent binary logits (sigmoid per class, not softmax); the ensemble decision is a majority vote (>=3/5 folds, threshold 0.5). Segmentation maps are localization aids, not pixel-accurate delineations.",
   "authors": "Jack Strand; base model OCTCube by Zixuan Liu, Hanwen Xu, Addie Woicik, et al.",
-  "copyright": "Bundle code Apache-2.0; OCTCube base model BSD-2-Clause (see docs/OCTCubeM_LICENSE)",
+  "copyright": "Bundle code Apache-2.0; encoder weights derived from the OCTCube base model (BSD-2-Clause, see docs/OCTCubeM_LICENSE)",
   "data_source": "NascentGA (nGA/LHyperT) patient-derived OCT volumes and annotations; private, not redistributed",
   "data_type": "OCT",
   "image_classes": "grayscale OCT volumes (Heidelberg Spectralis .vol), min-max normalized to [0,1]",

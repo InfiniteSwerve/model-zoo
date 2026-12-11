@@ -3,10 +3,10 @@ from pos_embed_interp import interpolate_pos_embed, interpolate_temporal_pos_emb
 
 
 def remap_flash_to_nonflash(state_dict: dict) -> dict:
-    """Remap flash-attn MHA key names to the bundle's video_vit.Attention naming.
+    """Remap flash-attn MHA key names to the bundle's timm-Block naming.
 
-    blocks.N.mixer.Wqkv.{weight,bias} (fused QKV) -> blocks.N.attn.{q,k,v}.{weight,bias}
-    blocks.N.mixer.out_proj.{weight,bias}         -> blocks.N.attn.proj.{weight,bias}
+    blocks.N.mixer.Wqkv.{weight,bias} (fused QKV, packed [Q;K;V]) -> blocks.N.attn.qkv.{weight,bias}
+    blocks.N.mixer.out_proj.{weight,bias}              -> blocks.N.attn.proj.{weight,bias}
 
     Args:
         state_dict (dict): Checkpoint state dict using flash-attn MHA naming.
@@ -17,11 +17,7 @@ def remap_flash_to_nonflash(state_dict: dict) -> dict:
     out = {}
     for k, v in state_dict.items():
         if ".mixer.Wqkv." in k:
-            qkv = torch.chunk(v, 3, dim=0)
-            stem, leaf = k.replace(".mixer.Wqkv.", ".attn.").rsplit(".", 1)
-            out[f"{stem}.q.{leaf}"] = qkv[0]
-            out[f"{stem}.k.{leaf}"] = qkv[1]
-            out[f"{stem}.v.{leaf}"] = qkv[2]
+            out[k.replace(".mixer.Wqkv.", ".attn.qkv.")] = v
         elif ".mixer.out_proj." in k:
             out[k.replace(".mixer.out_proj.", ".attn.proj.")] = v
         else:
