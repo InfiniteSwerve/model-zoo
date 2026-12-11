@@ -18,7 +18,6 @@ encoder_config = {
     "drop_path_rate": 0.2,
     "norm_layer": torch.nn.LayerNorm,
     "dropout": 0.5,
-    "sep_pos_embed": True,
     "cls_embed": True,
     "global_pool": False,
 }
