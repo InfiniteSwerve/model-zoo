@@ -114,7 +114,8 @@ def ensure_fold_weights(
     models_dir, repo_id="InfiniteSwerve/retina_oct_nga_lht_classification_segmentation", expected_hashes=None
 ):
     """Fetch this variant's fold checkpoints from the Hugging Face hub when
-    they are not present under models_dir. Downloaded checkpoints are sha256-verified against large_files.yml.
+    they are not present under models_dir, then sha256-verify all five folds
+    (freshly downloaded or already on disk) against large_files.yml.
 
     Args:
         models_dir (str): Directory that must contain fold0.pth ... fold4.pth.
@@ -123,45 +124,44 @@ def ensure_fold_weights(
             large_files.yml when None.
 
     Returns:
-        str: models_dir, once all five fold checkpoints are present.
+        str: models_dir, once all five fold checkpoints are present and match
+            their recorded hashes.
     """
     import hashlib
     import os
 
-    missing = [f"fold{i}.pth" for i in range(5) if not os.path.exists(os.path.join(models_dir, f"fold{i}.pth"))]
-    if not missing:
-        return models_dir
     variant = os.path.basename(os.path.normpath(models_dir))
-    local_dir = os.path.dirname(os.path.dirname(os.path.abspath(models_dir)))
-    try:
-        from huggingface_hub import snapshot_download
-    except ImportError as e:
-        raise RuntimeError(
-            f"{len(missing)} fold checkpoint(s) missing under {models_dir} and "
-            "huggingface_hub is not installed. Install it (pip install huggingface_hub) "
-            "or download the weights manually as listed in large_files.yml."
-        ) from e
-    snapshot_download(repo_id=repo_id, local_dir=local_dir, allow_patterns=[f"models/{variant}/*"])
-    still = [
-        f
-        for i, f in [(i, f"fold{i}.pth") for i in range(5)]
-        if not os.path.exists(os.path.join(models_dir, f"fold{i}.pth"))
-    ]
-    if still:
-        raise RuntimeError(f"download did not produce {still} under {models_dir}")
+    missing = [f"fold{i}.pth" for i in range(5) if not os.path.exists(os.path.join(models_dir, f"fold{i}.pth"))]
+    if missing:
+        local_dir = os.path.dirname(os.path.dirname(os.path.abspath(models_dir)))
+        try:
+            from huggingface_hub import snapshot_download
+        except ImportError as e:
+            raise RuntimeError(
+                f"{len(missing)} fold checkpoint(s) missing under {models_dir} and "
+                "huggingface_hub is not installed. Install it (pip install huggingface_hub) "
+                "or download the weights manually as listed in large_files.yml."
+            ) from e
+        snapshot_download(repo_id=repo_id, local_dir=local_dir, allow_patterns=[f"models/{variant}/*"])
+        still = [
+            f
+            for i, f in [(i, f"fold{i}.pth") for i in range(5)]
+            if not os.path.exists(os.path.join(models_dir, f"fold{i}.pth"))
+        ]
+        if still:
+            raise RuntimeError(f"download did not produce {still} under {models_dir}")
     expected = expected_hashes or _large_file_hashes(os.path.dirname(os.path.dirname(os.path.abspath(models_dir))))
     for i in range(5):
         rel = f"models/{variant}/fold{i}.pth"
         if rel not in expected:
-            continue
+            raise RuntimeError(f"no hash for {rel} in large_files.yml")
         h = hashlib.sha256()
         with open(os.path.join(models_dir, f"fold{i}.pth"), "rb") as f:
             for chunk in iter(lambda: f.read(1 << 22), b""):
                 h.update(chunk)
         if h.hexdigest() != expected[rel]:
             raise RuntimeError(
-                f"sha256 mismatch for {rel}: downloaded bytes do not match "
-                "large_files.yml; delete the file and re-download"
+                f"sha256 mismatch for {rel}: file does not match large_files.yml; " "delete it and re-download"
             )
     return models_dir
 
@@ -169,19 +169,18 @@ def ensure_fold_weights(
 def _large_file_hashes(bundle_root):
     """Parse large_files.yml into {path: hash_val}."""
     import os
-    import re
 
-    path = os.path.join(bundle_root, "large_files.yml")
-    text = open(path).read()
-    entries = re.findall(r'path:\s*"([^"]+)"\s*|hash_val:\s*"([0-9a-f]{64})"', text)
-    paths, hashes, out = [], [], {}
-    for p_, h_ in entries:
-        if p_:
-            paths.append(p_)
-        else:
-            hashes.append(h_)
-    for p_, h_ in zip(paths, hashes):
-        out[p_] = h_
+    import yaml
+
+    with open(os.path.join(bundle_root, "large_files.yml")) as f:
+        entries = yaml.safe_load(f)["large_files"]
+    out = {}
+    for entry in entries:
+        path = entry.get("path")
+        hash_val = entry.get("hash_val")
+        if not path or not hash_val:
+            raise RuntimeError(f"large_files.yml entry is missing path or hash_val: {entry}")
+        out[path] = hash_val
     return out
 
 
