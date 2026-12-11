@@ -97,8 +97,6 @@ class VisionTransformer(nn.Module):
             numerics. Defaults to nn.LayerNorm.
         dropout (float): Dropout applied to the classification head input.
             Defaults to 0.5.
-        sep_pos_embed (bool): Use separate spatial/temporal/class positional
-            embeddings. Defaults to False.
         cls_embed (bool): Prepend a class token. Defaults to True.
         global_pool (bool): Pool tokens instead of using the class token.
             Defaults to False.
@@ -122,30 +120,23 @@ class VisionTransformer(nn.Module):
         drop_path_rate=0.0,
         norm_layer=nn.LayerNorm,
         dropout=0.5,
-        sep_pos_embed=False,
         cls_embed=True,
         global_pool=False,
     ):
         super().__init__()
         self.global_pool = global_pool
-        self.sep_pos_embed = sep_pos_embed
         self.cls_embed = cls_embed
 
         self.patch_embed = PatchEmbed(img_size, patch_size, in_chans, embed_dim, num_frames, t_patch_size)
-        num_patches = self.patch_embed.num_patches
         self.input_size = self.patch_embed.input_size
 
         if self.cls_embed:
             self.cls_token = nn.Parameter(torch.zeros(1, 1, embed_dim))
 
-        if sep_pos_embed:
-            self.pos_embed_spatial = nn.Parameter(torch.zeros(1, self.input_size[1] * self.input_size[2], embed_dim))
-            self.pos_embed_temporal = nn.Parameter(torch.zeros(1, self.input_size[0], embed_dim))
-            if self.cls_embed:
-                self.pos_embed_class = nn.Parameter(torch.zeros(1, 1, embed_dim))
-        else:
-            _num_patches = num_patches + 1 if self.cls_embed else num_patches
-            self.pos_embed = nn.Parameter(torch.zeros(1, _num_patches, embed_dim))
+        self.pos_embed_spatial = nn.Parameter(torch.zeros(1, self.input_size[1] * self.input_size[2], embed_dim))
+        self.pos_embed_temporal = nn.Parameter(torch.zeros(1, self.input_size[0], embed_dim))
+        if self.cls_embed:
+            self.pos_embed_class = nn.Parameter(torch.zeros(1, 1, embed_dim))
 
         dpr = [x.item() for x in torch.linspace(0, drop_path_rate, depth)]
         self.blocks = nn.ModuleList(
@@ -186,15 +177,10 @@ class VisionTransformer(nn.Module):
             cls_tokens = self.cls_token.expand(x.shape[0], -1, -1)
             x = torch.cat((cls_tokens, x), dim=1)
 
-        if self.sep_pos_embed:
-            pos_embed = self.pos_embed_spatial.repeat(1, self.input_size[0], 1) + torch.repeat_interleave(
-                self.pos_embed_temporal, self.input_size[1] * self.input_size[2], dim=1
-            )
-            if self.cls_embed:
-                pos_embed = torch.cat((self.pos_embed_class.expand(pos_embed.shape[0], -1, -1), pos_embed), 1)
-        else:
-            pos_embed = self.pos_embed[:, :, :]
-        x = x + pos_embed
+        pos = (self.pos_embed_temporal[:, :, None, :] + self.pos_embed_spatial[:, None, :, :]).flatten(1, 2)
+        if self.cls_embed:
+            pos = torch.cat((self.pos_embed_class, pos), dim=1)
+        x = x + pos
 
         for blk in self.blocks:
             x = blk(x)
