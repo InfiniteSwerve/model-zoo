@@ -1,6 +1,5 @@
 import torch.nn as nn
 import torch.nn.functional as F
-from einops import rearrange
 from vit_encoder import VisionTransformer
 
 
@@ -73,7 +72,7 @@ class DecoderLinear3D(nn.Module):
         grid_size = D // self.t_patch_size, H // self.patch_size, W // self.patch_size
 
         x = self.head(x)
-        x = rearrange(x, "b (d h w) c -> b c d h w", d=grid_size[0], h=grid_size[1], w=grid_size[2])
+        x = x.reshape(x.shape[0], grid_size[0], grid_size[1], grid_size[2], x.shape[-1]).permute(0, 4, 1, 2, 3)
         x = F.interpolate(x, size=(D, H, W), mode="trilinear", align_corners=False)
 
         return x

@@ -16,7 +16,7 @@ Tensor-based only: no private data and no .vol files are used.  The multitask
 network is instantiated through the bundle config's ``network_def``
 (``scripts.nga_models.build_model``) and exercised with a random tensor.  The
 fold ensemble is exercised through ``scripts.nga_models.build_fold_models``
-(which loads the large files under ``models/model_{a,b}``, downloaded by CI per
+(which loads the large files under ``models/model_{250,125}``, downloaded by CI per
 ``large_files.yml``) and ``ensemble.FoldEnsemble.forward_vol``.  FoldEnsemble's
 voting and yes-voter-averaging logic is additionally pinned deterministically
 with stub models.
@@ -36,6 +36,8 @@ import tempfile
 import unittest
 from unittest import mock
 
+os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
+
 import torch
 from monai.bundle import ConfigParser
 
@@ -53,11 +55,74 @@ if _BUNDLE_SCRIPTS not in sys.path:
 import nga_models  # noqa: E402
 import nga_preprocess  # noqa: E402
 from ensemble import FoldEnsemble  # noqa: E402
-from load_weights import interpolate_pos_embed, interpolate_temporal_pos_embed, remap_flash_to_nonflash  # noqa: E402
+from load_weights import remap_flash_to_nonflash  # noqa: E402
 
 GPU_REQUIRED_MSG = "requires a GPU (as provided by the model-zoo unit-test CI runners)"
 VOLUME_SHAPE = (1, 1, 48, 256, 256)
 FOLD_COUNT = 5
+
+# Golden-value regression references for test_reference_fold_logits: per-fold
+# classification logits and 8 evenly-spaced flattened segmentation-logit
+# samples per class, for a seeded input (torch.manual_seed(0) ->
+# torch.rand(VOLUME_SHAPE)), recorded on GPU from the verified pre-PR state.
+# Compared against float logits with atol 1e-4 -- deliberately NOT against the
+# uint8 TIFF, whose 1/255 rounding would hide sub-0.004 probability drift.
+GOLDEN_FOLD_LOGITS = {
+    "model_250": [
+        {
+            "cls": [-1.903031, -4.765623],
+            "nga": [-1.645748, -1.596032, -1.596369, -1.59034, -1.610293, -1.597497, -1.58353, -1.597523],
+            "lht": [-1.814081, -1.77433, -1.786503, -1.765539, -1.776706, -1.791824, -1.814405, -1.819236],
+        },
+        {
+            "cls": [-2.960993, -4.992955],
+            "nga": [-1.630985, -1.585346, -1.580192, -1.577974, -1.599803, -1.595108, -1.588644, -1.598351],
+            "lht": [-1.820407, -1.766674, -1.78519, -1.772779, -1.785278, -1.799371, -1.814472, -1.800608],
+        },
+        {
+            "cls": [-2.303868, -5.046728],
+            "nga": [-1.622599, -1.575181, -1.577497, -1.577115, -1.595024, -1.586115, -1.565043, -1.577181],
+            "lht": [-1.819228, -1.765188, -1.774274, -1.760606, -1.772293, -1.792642, -1.806951, -1.808741],
+        },
+        {
+            "cls": [-3.645064, -6.863004],
+            "nga": [-1.623524, -1.59556, -1.593859, -1.596683, -1.616969, -1.60686, -1.59023, -1.592336],
+            "lht": [-1.809073, -1.77985, -1.795181, -1.776943, -1.792357, -1.81715, -1.81198, -1.829803],
+        },
+        {
+            "cls": [-2.255794, -5.789351],
+            "nga": [-1.624459, -1.587282, -1.584942, -1.581381, -1.603084, -1.595361, -1.578458, -1.58689],
+            "lht": [-1.827047, -1.771762, -1.772723, -1.759397, -1.769171, -1.780147, -1.806114, -1.82831],
+        },
+    ],
+    "model_125": [
+        {
+            "cls": [-8.852207, -3.188298],
+            "nga": [-1.606887, -1.556433, -1.553211, -1.555327, -1.576765, -1.561729, -1.550005, -1.560329],
+            "lht": [-1.778826, -1.740319, -1.752804, -1.736966, -1.747234, -1.764054, -1.782553, -1.799139],
+        },
+        {
+            "cls": [-9.20518, -2.679141],
+            "nga": [-1.63103, -1.571554, -1.568615, -1.56326, -1.589318, -1.586002, -1.578169, -1.589005],
+            "lht": [-1.782329, -1.736415, -1.772465, -1.744402, -1.760893, -1.768083, -1.793339, -1.767342],
+        },
+        {
+            "cls": [-9.615793, -4.506788],
+            "nga": [-1.608468, -1.561119, -1.559254, -1.556343, -1.583939, -1.574369, -1.554463, -1.563442],
+            "lht": [-1.774321, -1.741391, -1.761298, -1.740857, -1.758281, -1.771086, -1.794899, -1.787511],
+        },
+        {
+            "cls": [-8.426914, -5.415353],
+            "nga": [-1.602956, -1.569025, -1.576164, -1.570823, -1.594543, -1.595886, -1.567607, -1.563706],
+            "lht": [-1.787663, -1.752494, -1.777544, -1.759894, -1.774525, -1.783141, -1.797415, -1.82157],
+        },
+        {
+            "cls": [-10.199534, -5.218365],
+            "nga": [-1.610379, -1.563306, -1.559356, -1.560333, -1.586237, -1.575053, -1.550997, -1.56045],
+            "lht": [-1.779757, -1.732834, -1.746967, -1.730682, -1.738095, -1.750266, -1.793926, -1.797912],
+        },
+    ],
+}
 
 
 class _StubFold(torch.nn.Module):
@@ -81,20 +146,56 @@ class _StubFold(torch.nn.Module):
 
 class TestNGALHTBundle(unittest.TestCase):
     def test_checkpoint_contract(self):
-        """The distributed model_250 fold0 checkpoint, after the flash-key remap
-        and pos-embed interpolation, loads into the bundle model with strict
-        key-set equality, and its decoder head is the fitted one (non-zero
-        bias; the training-time head had exactly zero bias)."""
+        """The distributed model_250 fold0 checkpoint, after the flash-key
+        remap, loads into the bundle model with strict key-set equality, and
+        its decoder head is the fitted one (non-zero bias; the training-time
+        head had exactly zero bias)."""
         ckpt_path = os.path.join(BUNDLE_ROOT, "models", "model_250", "fold0.pth")
         ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=False)
         state = remap_flash_to_nonflash(ckpt["model"])
         model = nga_models.build_model()
-        interpolate_pos_embed(model, state)
-        interpolate_temporal_pos_embed(model, state)
         self.assertEqual(set(state.keys()), set(model.state_dict().keys()))
         model.load_state_dict(state, strict=True)
         bias = model.state_dict()["decoder.head.bias"]
         self.assertGreater(float(bias.abs().max()), 0.01)
+
+    def test_reference_fold_logits(self):
+        """Golden-value regression: per-fold classification logits and sampled
+        segmentation logits on a seeded random volume, for both variants.
+        Runs with deterministic algorithms and the math SDPA backend so the
+        recorded values are reproducible on a fixed torch/hardware combination
+        (default backend selection alone drifts at the ~1e-4 level). Compares
+        float logits (not the uint8 TIFF, whose 1/255 rounding would hide
+        sub-0.004 probability drift) against GOLDEN_FOLD_LOGITS with atol
+        1e-4."""
+        torch.manual_seed(0)
+        x = torch.rand(VOLUME_SHAPE, device="cuda")
+        prev_cudnn_deterministic = torch.backends.cudnn.deterministic
+        torch.backends.cudnn.deterministic = True
+        torch.use_deterministic_algorithms(True)
+        try:
+            for variant, expected_folds in GOLDEN_FOLD_LOGITS.items():
+                fold_models = [
+                    m.to("cuda") for m in nga_models.build_fold_models(os.path.join(BUNDLE_ROOT, "models", variant))
+                ]
+                self.assertEqual(len(fold_models), len(expected_folds))
+                with torch.no_grad(), torch.nn.attention.sdpa_kernel(torch.nn.attention.SDPBackend.MATH):
+                    outputs = [m(x) for m in fold_models]
+                for f, ((cls_logits, _emb, seg), exp) in enumerate(zip(outputs, expected_folds)):
+                    for ci, name in enumerate(("nga", "lht")):
+                        self.assertAlmostEqual(
+                            float(cls_logits[0, ci]), exp["cls"][ci], delta=1e-4, msg=f"{variant} fold{f} cls {name}"
+                        )
+                        flat = seg[0, ci].flatten()
+                        idx = torch.linspace(0, flat.numel() - 1, len(exp[name])).long()
+                        for si, (vi, ei) in enumerate(zip(idx.tolist(), exp[name])):
+                            self.assertAlmostEqual(
+                                float(flat[vi]), ei, delta=1e-4, msg=f"{variant} fold{f} seg {name}[{si}]"
+                            )
+                del fold_models, outputs
+        finally:
+            torch.use_deterministic_algorithms(False)
+            torch.backends.cudnn.deterministic = prev_cudnn_deterministic
 
     def test_ensure_fold_weights_noop_when_present(self):
         """With all five folds present and matching hashes, ensure_fold_weights

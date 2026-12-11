@@ -1,5 +1,4 @@
 import torch
-from pos_embed_interp import interpolate_pos_embed, interpolate_temporal_pos_embed
 
 
 def remap_flash_to_nonflash(state_dict: dict) -> dict:
@@ -40,7 +39,13 @@ def load_finetuned(model, ckpt_path: str, map_location="cpu"):
     ckpt = torch.load(ckpt_path, map_location=map_location, weights_only=False)
     state = ckpt["model"] if "model" in ckpt else ckpt
     state = remap_flash_to_nonflash(state)
-    interpolate_pos_embed(model, state)
-    interpolate_temporal_pos_embed(model, state)
+    if "pos_embed_temporal" in state:
+        expected = model.patch_embed.input_size[0]
+        got = state["pos_embed_temporal"].shape[-2]
+        if got != expected:
+            raise RuntimeError(
+                f"checkpoint holds {got} temporal positions but the model expects {expected}; "
+                "the checkpoint was produced with different frame preprocessing"
+            )
     msg = model.load_state_dict(state, strict=True)
     return model, ckpt, msg
