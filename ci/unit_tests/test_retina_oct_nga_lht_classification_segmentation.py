@@ -38,8 +38,8 @@ from unittest import mock
 
 os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
 
-import torch
-from monai.bundle import ConfigParser
+import torch  # noqa: E402  (must follow the CUBLAS_WORKSPACE_CONFIG default)
+from monai.bundle import ConfigParser  # noqa: E402
 
 BUNDLE_ROOT = os.environ.get(
     "BUNDLE_ROOT",
