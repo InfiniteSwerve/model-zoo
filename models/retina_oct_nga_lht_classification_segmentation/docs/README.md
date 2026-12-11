@@ -76,8 +76,8 @@ outputs.
 The run writes two things:
 
 - **Classification**: per-fold sigmoid probabilities (one per fold) and the majority decision for
-  each class (`nga`, `lht`), printed to stdout. The decision rule is a majority vote: at least 3 of
-  the 5 folds voting positive at threshold 0.5.
+  each class (`nga`, `lht`), printed to stdout and saved to `eval/<volume>_cls.json`. The decision
+  rule is a majority vote: at least 3 of the 5 folds voting positive at threshold 0.5.
 - **Localization maps**: a multi-page TIFF at `eval/<volume>_seg.tiff` with two channels (`nga`,
   `lht`) of one page per B-scan -- 96 TIFF pages in total (2 x 48 pages of 256 x 256) -- holding
   the ensemble segmentation probability maps as uint8. Binarize at the paper's display cutoffs
@@ -95,7 +95,9 @@ python scripts/visualize.py --vol /path/to/volume.vol [--tiff eval/<volume>_seg.
 ```
 
 By default it reads the seg TIFF from the bundle's `eval/` directory and writes to `visualizations/`
-under the bundle root (pass `--tiff` / `--out` to point elsewhere). It writes
+under the bundle root (pass `--tiff` / `--out` to point elsewhere). The displayed B-scans must come
+from the same preprocessing used at inference: `--preprocess bilinear` (default) matches model_250;
+pass `--preprocess trilinear` when visualizing model_125 outputs (requires `monai`). It writes
 `visualizations/<volume>/`:
 - `<mode>/bscan_<index>.png` for each qualifying B-scan, where `<mode>` is `bbox` for the default
   rendering or `heatmap` with `--heatmap`: the B-scan on the left, the localization on the
@@ -105,8 +107,8 @@ under the bundle root (pass `--tiff` / `--out` to point elsewhere). It writes
   other; `--grid` additionally writes `<mode>/grid.png`, a multi-panel overview in the current
   mode's style.
 - `localization.csv`: the bounding boxes behind the overlays -- one row per class with a detected
-  region on a qualifying B-scan, with pixel coordinates, the lateral width in um, and the class's
-  max probability on that B-scan.
+  region on a qualifying B-scan, with pixel coordinates, the lateral width in um (computed from the
+  scan scale recorded in the .vol header), and the class's max probability on that B-scan.
 - `profile.png`: the per-B-scan segmentation confidence for both classes with their cutoffs -- the
   B-scans above a cutoff are the ones that get an overlay.
 

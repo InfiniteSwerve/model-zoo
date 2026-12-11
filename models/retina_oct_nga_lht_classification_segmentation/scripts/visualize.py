@@ -13,7 +13,6 @@ from scipy import ndimage  # noqa: E402
 DISPLAY_CUTOFFS = {"nga": 0.20, "lht": 0.17}
 CLASS_NAMES = ("nga", "lht")
 CLASS_COLORS = ("lime", "red")
-LATERAL_UM_PER_PIXEL = 22.5
 BUNDLE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -77,7 +76,7 @@ def render_slice(ax, bscan, class_probs, thresholds, args, overlay=True, boxes=N
                 ax.add_patch(
                     plt.Rectangle((x0, y0), x1 - x0 + 1, y1 - y0 + 1, fill=False, edgecolor=color, linewidth=1.6)
                 )
-                title_bits.append(f"{name} {(x1 - x0 + 1) * LATERAL_UM_PER_PIXEL:.0f} um")
+                title_bits.append(f"{name} {(x1 - x0 + 1) * args.um_per_px:.0f} um")
     if title_bits:
         ax.set_title(", ".join(title_bits), fontsize=9)
     ax.set_xticks([])
@@ -93,6 +92,13 @@ def main():
         default=None,
         help="base output directory (default: <bundle-root>/visualizations); overlays land in "
         "<out>/<vol-stem>/<mode>/, the profile in <out>/<vol-stem>/",
+    )
+    ap.add_argument(
+        "--preprocess",
+        choices=("bilinear", "trilinear"),
+        default="bilinear",
+        help="preprocessing used for the seg TIFF's B-scans: bilinear slice "
+        "handling (model_250, default) or trilinear whole-volume resize (model_125)",
     )
     ap.add_argument(
         "--threshold-nga",
@@ -120,7 +126,16 @@ def main():
     assert probs.shape[0] == 2, f"expected 2 channels [nga, lht], got {probs.shape}"
     thresholds = (args.threshold_nga, args.threshold_lht)
     masks = [probs[c] > thresholds[c] for c in range(2)]
-    bscans = nga_preprocess.preprocess_vol(args.vol)[0].numpy()  # (48, H, W) in [0, 1]
+    if args.preprocess == "trilinear":
+        bscans = nga_preprocess.preprocess_vol_trilinear(
+            args.vol, nga_preprocess.NUM_FRAMES, nga_preprocess.INPUT_SIZE
+        )[0].numpy()
+    else:
+        bscans = nga_preprocess.preprocess_vol(args.vol)[0].numpy()  # (48, H, W) in [0, 1]
+
+    header = nga_preprocess.volFile(args.vol).fileHeader
+    um_per_px = header["scaleX"] * 1000.0 * header["octSizeX"] / bscans.shape[-1]
+    args.um_per_px = um_per_px
 
     meets = masks[0].reshape(masks[0].shape[0], -1).any(axis=1) | masks[1].reshape(masks[1].shape[0], -1).any(axis=1)
     qualifying = np.where(meets)[0]
@@ -148,7 +163,7 @@ def main():
                         y0,
                         y1,
                         x1 - x0 + 1,
-                        round((x1 - x0 + 1) * LATERAL_UM_PER_PIXEL, 1),
+                        round((x1 - x0 + 1) * args.um_per_px, 1),
                         round(float(probs[c][sl].max()), 4),
                     ]
                 )

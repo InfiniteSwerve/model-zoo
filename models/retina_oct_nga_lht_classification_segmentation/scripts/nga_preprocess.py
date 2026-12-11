@@ -4,9 +4,9 @@
 2. per-volume min-max normalize to [0, 1] float
 3. channel dim -> (1, D, H, W)
 4. slice handling to num_frames=48:
-     D == 49        -> drop last slice
-     D > num_frames -> linspace index subsample
-     D < num_frames -> repeat last frame to pad
+     D == num_frames + 1 -> drop last slice
+     D > num_frames      -> linspace index subsample
+     D < num_frames      -> repeat last frame to pad
 5. spatial F.interpolate to (input_size, input_size), bilinear
 """
 
@@ -46,13 +46,13 @@ def select_slices(volume: torch.Tensor, num_frames: int = NUM_FRAMES) -> torch.T
         torch.Tensor: Volume of shape (1, num_frames, H, W).
     """
     d = volume.shape[1]  # (1, D, H, W)
-    if d == 49:
-        volume = volume[:, :48]
+    if d == num_frames + 1:
+        volume = volume[:, :num_frames]
     elif d > num_frames:
         indices = torch.linspace(0, d - 1, num_frames).long()
         volume = volume[:, indices]
     elif d < num_frames:
-        rpeats = 48 - d
+        rpeats = num_frames - d
         backend = torch.repeat_interleave(volume[:, -1:], rpeats, dim=1)
         volume = torch.cat([volume, backend], dim=1)
     assert volume.shape[1] == num_frames, f"expected {num_frames} frames, got {volume.shape[1]}"
