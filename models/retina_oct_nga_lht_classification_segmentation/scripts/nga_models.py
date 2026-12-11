@@ -1,7 +1,7 @@
 import torch.nn as nn
 import torch.nn.functional as F
 from einops import rearrange
-from vit_encoder_multitask import VisionTransformer
+from vit_encoder import VisionTransformer
 
 
 class ViT3DSegmentation(nn.Module):

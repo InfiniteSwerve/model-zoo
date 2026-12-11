@@ -13,7 +13,6 @@ encoder_config = {
     "num_heads": 16,
     "mlp_ratio": 4.0,
     "no_qkv_bias": False,
-    "qk_scale": None,
     "drop_rate": 0.0,
     "attn_drop_rate": 0.0,
     "drop_path_rate": 0.2,
