@@ -84,7 +84,7 @@ def render_slice(ax, bscan, class_probs, thresholds, args, overlay=True, boxes=N
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__)
+    ap = argparse.ArgumentParser(description="Render the bundle's localization output overlays for one volume.")
     ap.add_argument("--vol", required=True, help="input .vol used for inference")
     ap.add_argument("--tiff", default=None, help="ensemble seg TIFF (default: <bundle-root>/eval/<vol-stem>_seg.tiff)")
     ap.add_argument(

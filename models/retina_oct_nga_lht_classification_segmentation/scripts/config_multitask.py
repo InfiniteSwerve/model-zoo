@@ -7,7 +7,7 @@ encoder_config = {
     "img_size": 256,
     "patch_size": 16,
     "in_chans": 1,
-    "num_classes": 2,  # not used in segmentation, but required in init
+    "num_classes": 2,  # classification head (nga, lht)
     "embed_dim": 1024,
     "depth": 24,
     "num_heads": 16,
@@ -22,23 +22,10 @@ encoder_config = {
     "sep_pos_embed": True,
     "cls_embed": True,
     "global_pool": False,
-    "use_flash_attn": True,
 }
 
 # Decoder configuration for DecoderLinear3D
 decoder_config = {
-    "n_cls": 3,  # Number of output classes for segmentation
-    "patch_size": 16,  # Patch size used in encoder, ensure it matches with encoder
-    "t_patch_size": 3,
-    "d_encoder": 1024,  # Embedding dimension from encoder
-    "d_decoder": 512,  # Embedding dimension from encoder
-    "decoder_nheads": 16,
-    "decoder_cls_embed": False,
-}
-
-
-# Decoder configuration for DecoderLinear3D
-decoder_config_convnext = {
     "n_cls": 3,  # Number of output classes for segmentation
     "patch_size": 16,  # Patch size used in encoder, ensure it matches with encoder
     "t_patch_size": 3,

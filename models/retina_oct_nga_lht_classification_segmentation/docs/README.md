@@ -115,8 +115,9 @@ pass `--preprocess trilinear` when visualizing model_125 outputs (requires `mona
 Requires `matplotlib` and `scipy`.
 
 ### THRESHOLDS
-The classification vote threshold (0.5) and the segmentation display cutoffs (nGA 0.20, LHT
-0.17) were derived as sensitivity/specificity crossover points on validation data.
+Classification uses a majority vote of the per-fold sigmoid probabilities at the standard 0.5
+threshold. The segmentation display cutoffs (nGA 0.20, LHT 0.17) were derived as
+sensitivity/specificity crossover points on validation data.
 
 ## **System Configuration**
 Inference runs on a single GPU (tested on an NVIDIA B300 with torch 2.9.0); the 5-fold ensemble

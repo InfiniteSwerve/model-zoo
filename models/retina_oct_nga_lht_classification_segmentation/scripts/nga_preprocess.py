@@ -59,27 +59,19 @@ def select_slices(volume: torch.Tensor, num_frames: int = NUM_FRAMES) -> torch.T
     return volume
 
 
-def preprocess_vol(
-    path: str, num_frames: int = NUM_FRAMES, input_size: int = INPUT_SIZE, normalize: bool = False
-) -> torch.Tensor:
+def preprocess_vol(path: str, num_frames: int = NUM_FRAMES, input_size: int = INPUT_SIZE) -> torch.Tensor:
     """Full preprocessing pipeline for one .vol file.
 
     Args:
         path (str): Path to the .vol file.
         num_frames (int): Target number of B-scans. Defaults to NUM_FRAMES.
         input_size (int): Target spatial size after interpolation. Defaults to INPUT_SIZE.
-        normalize (bool): Rescale to [-1, 1], equivalent to MONAI
-            NormalizeIntensityd(subtrahend=0.25, divisor=0.25) semantics:
-            (x - 0.25) / 0.25 == x*4 - 1 on the min-max-scaled volume.
-            Defaults to False.
 
     Returns:
         torch.Tensor: (1, num_frames, input_size, input_size) float tensor.
     """
     volume = normalize_minmax(load_volume(path)).unsqueeze(0)  # (1, D, H, W)
     volume = select_slices(volume, num_frames)
-    if normalize:
-        volume = volume * 4.0 - 1.0
     volume = F.interpolate(volume.float(), size=(input_size, input_size), mode="bilinear")
     return volume
 
