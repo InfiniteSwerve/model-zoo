@@ -1,8 +1,8 @@
 # Copyright (c) Zixuan Liu et al,
 # All rights reserved.
 
-# This source code is licensed under the license found in the
-# LICENSE file in the root directory of this source tree.
+# This source code is licensed under the BSD 2-Clause license found in the
+# OCTCubeM_LICENSE file in this bundle's docs/ directory.
 # --------------------------------------------------------
 # References:
 # DeiT: https://github.com/facebookresearch/deit
