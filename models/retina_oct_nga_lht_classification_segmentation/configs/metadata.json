@@ -105,10 +105,10 @@
     "classification": "vote threshold 0.5 per fold, ensemble decision = majority >=3/5 per class",
     "segmentation": {
       "ensemble_binarization": {
-        "NGA": 0.2,
-        "LHT": 0.17
+        "NGA": 0.55,
+        "LHT": 0.55
       },
-      "note": "0.17 (LHT) / 0.20 (NGA) are sensitivity/specificity crossover display cutoffs derived on validation data."
+      "note": "0.55 (both classes) is the sensitivity/specificity crossover of the ensemble segmentation maps on the out-of-fold validation volumes."
     }
   }
 }
