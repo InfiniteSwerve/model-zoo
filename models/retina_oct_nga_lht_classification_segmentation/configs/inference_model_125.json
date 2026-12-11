@@ -33,5 +33,5 @@
   "run": [
     "$scripts.save_outputs.run_inference_and_save(@inference, @input_tensor, @output_dir, @input_vol_path)"
   ],
-  "output_dir": "$os.path.join(@bundle_root, 'eval')"
+  "output_dir": "$os.path.join(@bundle_root, 'eval', 'model_125')"
 }

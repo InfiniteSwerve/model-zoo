@@ -86,7 +86,15 @@ def render_slice(ax, bscan, class_probs, thresholds, args, overlay=True, boxes=N
 def main():
     ap = argparse.ArgumentParser(description="Render the bundle's localization output overlays for one volume.")
     ap.add_argument("--vol", required=True, help="input .vol used for inference")
-    ap.add_argument("--tiff", default=None, help="ensemble seg TIFF (default: <bundle-root>/eval/<vol-stem>_seg.tiff)")
+    ap.add_argument(
+        "--tiff", default=None, help="ensemble seg TIFF (default: <bundle-root>/eval/<variant>/<vol-stem>_seg.tiff)"
+    )
+    ap.add_argument(
+        "--variant",
+        choices=("model_250", "model_125"),
+        default="model_250",
+        help="which inference variant's eval output to read (default: model_250)",
+    )
     ap.add_argument(
         "--out",
         default=None,
@@ -121,7 +129,7 @@ def main():
     import nga_preprocess
 
     stem = os.path.splitext(os.path.basename(args.vol))[0]
-    tiff = args.tiff or os.path.join(BUNDLE_ROOT, "eval", f"{stem}_seg.tiff")
+    tiff = args.tiff or os.path.join(BUNDLE_ROOT, "eval", args.variant, f"{stem}_seg.tiff")
     probs = tifffile.imread(tiff).astype(np.float32) / 255.0  # (2, D, H, W)
     assert probs.shape[0] == 2, f"expected 2 channels [nga, lht], got {probs.shape}"
     thresholds = (args.threshold_nga, args.threshold_lht)
