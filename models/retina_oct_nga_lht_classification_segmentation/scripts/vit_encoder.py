@@ -1,6 +1,9 @@
 # Copyright (c) 2026 Jack Strand.
-# This source code is licensed under the Apache-2.0 license found in the
-# LICENSE file at the bundle root.
+# Portions of this file are derived from OCTCube, Copyright (c) 2012-2024
+# Zixuan Liu, Hanwen Xu, Addie Woicik, et al., and remain under the BSD
+# 2-Clause license found in the OCTCubeM_LICENSE file in this bundle's
+# docs/ directory. The remainder is licensed under the Apache-2.0 license
+# found in the LICENSE file at the bundle root.
 """Video ViT encoder for the bundle: OCTCube-style architecture on timm blocks.
 
 A standard video Vision Transformer: a strided 3D patch embedding, separate
@@ -51,6 +54,12 @@ class PatchEmbed(nn.Module):
         self.proj = nn.Conv3d(in_chans, embed_dim, kernel_size=kernel_size, stride=kernel_size)
 
     def forward(self, x):
+        _, _, t, h, w = x.shape
+        if (t, h, w) != (self.frames, self.img_size[0], self.img_size[1]):
+            raise ValueError(
+                f"input ({t}, {h}, {w}) does not match the model input "
+                f"({self.frames}, {self.img_size[0]}, {self.img_size[1]})"
+            )
         x = self.proj(x).flatten(3).permute(0, 2, 3, 1)
         return x
 
