@@ -6,22 +6,21 @@
     },
     "monai_version": "1.5.1",
     "pytorch_version": "2.9.0",
-    "numpy_version": "2.3.4",
+    "numpy_version": "2.2.6",
     "required_packages_version": {
         "monai": "1.5.1",
         "torch": "2.9.0",
-        "numpy": "2.3.4",
+        "numpy": "2.2.6",
         "timm": "1.0.20",
-        "scipy": "1.16.2",
+        "scipy": "1.15.3",
         "matplotlib": "3.10.7",
         "pyyaml": "6.0.3",
-        "huggingface_hub": "0.35.3",
-        "tifffile": "2025.10.16"
+        "tifffile": "2025.5.10"
     },
-    "name": "retina_oct_nga_lht_classification_segmentation",
+    "name": "OCTCube nGA and LHyperT Classification and Lesion Localization",
     "task": "Binary classification (nascent geographic atrophy, nGA; large hypertransmission, LHyperT) and per-class lesion localization in volumetric retinal OCT",
-    "description": "OCTCube ViT-L multitask model, 5-fold cross-validation ensemble, finetuned on the NascentGA dataset for binary classification of nascent geographic atrophy (nGA) and large choroidal signal hypertransmission (LHyperT) in Heidelberg Spectralis OCT volumes, plus per-class lesion localization maps from a linear decoder over encoder patch embeddings. The paper evaluated the 5-fold ensemble on the non-overlapping held-out LEAD test cohort. Two checkpoint variants are provided: model_250 (primary; per-slice bilinear preprocessing) and model_125 (secondary; monai Resized trilinear whole-volume preprocessing, trained on >=125um-filtered LHT labels). Classification emits two independent binary logits (sigmoid per class, not softmax); the ensemble decision is a majority vote (>=3/5 folds, threshold 0.5). Segmentation maps are localization aids, not pixel-accurate delineations.",
-    "authors": "Jack Strand; base model OCTCube by Zixuan Liu, Hanwen Xu, Addie Woicik, et al.",
+    "description": "OCTCube ViT-L multitask model, 5-fold cross-validation ensemble, finetuned on the NascentGA dataset for binary classification of nascent geographic atrophy (nGA) and large choroidal signal hypertransmission (LHyperT) in Heidelberg Spectralis OCT volumes, plus per-class lesion localization maps from a linear decoder over encoder patch embeddings. The training-time decoder head was random-initialized and received no optimizer updates; the distributed checkpoints carry per-fold segmentation heads refit after training by ridge least squares on frozen-encoder tokens. The paper evaluated the 5-fold ensemble on the non-overlapping held-out LEAD test cohort. Two checkpoint variants are provided: model_250 (primary; per-slice bilinear preprocessing; checkpoints shipped in this bundle) and model_125 (secondary; monai Resized trilinear whole-volume preprocessing, trained on >=125um-filtered LHT labels; checkpoints hosted separately outside large_files.yml). Classification emits two independent binary logits (sigmoid per class, not softmax); the ensemble decision is a majority vote (>=3/5 folds, threshold 0.5). Segmentation maps are localization aids, not pixel-accurate delineations.",
+    "authors": "John Strand, Yuka Kihara, Yelena Bagdasarova, Erin E. Gee, Robyn H. Guymer, Aaron Y. Lee, Zhichao Wu",
     "copyright": "Bundle code: Apache-2.0, with portions derived from OCTCube (BSD-2-Clause, see docs/OCTCubeM_LICENSE); encoder weights derived from the OCTCube base model",
     "data_source": "NascentGA (nGA/LHyperT) training OCT volumes and annotations plus non-overlapping LEAD held-out test cohort data; patient-derived, private, not redistributed",
     "data_type": "OCT",
@@ -75,7 +74,7 @@
             },
             "seg_logits": {
                 "type": "tensor",
-                "format": "per-class segmentation logits (nga, lht)",
+                "format": "per-class segmentation decoder outputs (nga, lht; least-squares occupancy fits already on a 0-1 scale, not logits)",
                 "num_channels": 2,
                 "spatial_shape": [
                     48,
@@ -84,8 +83,8 @@
                 ],
                 "dtype": "float32",
                 "value_range": [
-                    -20.0,
-                    20.0
+                    0.0,
+                    1.0
                 ]
             },
             "cls_embedding": {
@@ -104,11 +103,15 @@
     "operating_points": {
         "classification": "vote threshold 0.5 per fold, ensemble decision = majority >=3/5 per class",
         "segmentation": {
-            "ensemble_binarization": {
-                "NGA": 0.55,
-                "LHT": 0.55
+            "model_250": {
+                "NGA": 0.222,
+                "LHT": 0.217
             },
-            "note": "0.55 (both classes) is the sensitivity/specificity crossover of the ensemble segmentation maps on the out-of-fold validation volumes."
+            "model_125": {
+                "NGA": 0.219,
+                "LHT": 0.209
+            },
+            "note": "Cutoffs apply directly to the raw ensemble decoder maps (clipped to [0,1]); they are the sensitivity/specificity crossover points on out-of-fold validation volumes (model_250 pooled across all five held-out folds; model_125 held-out fold 0)."
         }
     }
 }

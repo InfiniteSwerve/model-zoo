@@ -16,18 +16,19 @@ Tensor-based only: no private data and no .vol files are used.  The multitask
 network is instantiated through the bundle config's ``network_def``
 (``scripts.nga_models.build_model``) and exercised with a random tensor.  The
 fold ensemble is exercised through ``scripts.nga_models.build_fold_models``
-(which loads the large files under ``models/model_{250,125}``, downloaded by CI per
-``large_files.yml``) and ``ensemble.FoldEnsemble.forward_vol``.  FoldEnsemble's
-voting and yes-voter-averaging logic is additionally pinned deterministically
-with stub models.
+(which loads the large files under ``models/model_250``, downloaded by CI per
+``large_files.yml``; ``model_125`` is tested too when its separately hosted
+checkpoints are present) and ``ensemble.FoldEnsemble.forward_vol``.
+FoldEnsemble's voting and yes-voter-averaging logic is additionally pinned
+deterministically with stub models.
 
 CPU-only tests cover the checkpoint contract (the remapped fold state dict
 must match the bundle model exactly, with the fitted segmentation head), the
-``ensure_fold_weights`` download branches (mocked hub), the preprocessing
-slice/normalization logic, and both inference configs' wiring.  The full-model
-tests require a GPU (the model-zoo unit-test CI provides one); they are skipped
-with a message when CUDA is unavailable.  Set ``BUNDLE_ROOT`` to test a bundle
-checked out outside the default zoo repo layout.
+local weight-presence check, raw-map clipping in the output writer, the
+preprocessing slice/normalization logic, and both inference configs' wiring.
+The full-model tests require a GPU (the model-zoo unit-test CI provides one);
+they are skipped with a message when CUDA is unavailable.  Set ``BUNDLE_ROOT``
+to test a bundle checked out outside the default zoo repo layout.
 """
 
 import os
@@ -48,14 +49,14 @@ BUNDLE_ROOT = os.environ.get(
     ),
 )
 
-_BUNDLE_SCRIPTS = os.path.join(BUNDLE_ROOT, "scripts")
-if _BUNDLE_SCRIPTS not in sys.path:
-    sys.path.insert(0, _BUNDLE_SCRIPTS)
+if BUNDLE_ROOT not in sys.path:
+    sys.path.insert(0, BUNDLE_ROOT)
 
-import nga_models  # noqa: E402
-import nga_preprocess  # noqa: E402
-from ensemble import FoldEnsemble  # noqa: E402
-from load_weights import remap_flash_to_nonflash  # noqa: E402
+import scripts.nga_models as nga_models  # noqa: E402
+import scripts.nga_preprocess as nga_preprocess  # noqa: E402
+from scripts.ensemble import FoldEnsemble  # noqa: E402
+from scripts.load_weights import remap_flash_to_nonflash  # noqa: E402
+from scripts.save_outputs import run_inference_and_save  # noqa: E402
 
 GPU_REQUIRED_MSG = "requires a GPU (as provided by the model-zoo unit-test CI runners)"
 VOLUME_SHAPE = (1, 1, 48, 256, 256)
@@ -534,9 +535,10 @@ class TestNGALHTBundle(unittest.TestCase):
         torch.use_deterministic_algorithms(True)
         try:
             for variant, expected_folds in GOLDEN_FOLD_LOGITS.items():
-                fold_models = [
-                    m.to("cuda") for m in nga_models.build_fold_models(os.path.join(BUNDLE_ROOT, "models", variant))
-                ]
+                variant_dir = os.path.join(BUNDLE_ROOT, "models", variant)
+                if not os.path.isdir(variant_dir):
+                    continue
+                fold_models = [m.to("cuda") for m in nga_models.build_fold_models(variant_dir)]
                 self.assertEqual(len(fold_models), len(expected_folds))
                 with torch.no_grad(), torch.nn.attention.sdpa_kernel(torch.nn.attention.SDPBackend.MATH):
                     outputs = [m(x) for m in fold_models]
@@ -561,76 +563,29 @@ class TestNGALHTBundle(unittest.TestCase):
             ) = prev
 
     def test_ensure_fold_weights_noop_when_present(self):
-        """With all five folds present and matching hashes, ensure_fold_weights
-        returns without calling the downloader."""
-        import hashlib
-
+        """With all five folds present (and no large_files.yml, as in a released
+        bundle), ensure_fold_weights returns without reading any manifest."""
         with tempfile.TemporaryDirectory() as tmp:
             variant_dir = os.path.join(tmp, "models", "model_250")
             os.makedirs(variant_dir)
             for i in range(FOLD_COUNT):
                 open(os.path.join(variant_dir, f"fold{i}.pth"), "wb").close()
-            empty_sha = hashlib.sha256(b"").hexdigest()
-            expected = {f"models/model_250/fold{i}.pth": empty_sha for i in range(FOLD_COUNT)}
-            with mock.patch("huggingface_hub.snapshot_download", side_effect=AssertionError("must not download")):
-                self.assertEqual(nga_models.ensure_fold_weights(variant_dir, expected_hashes=expected), variant_dir)
+            self.assertEqual(nga_models.ensure_fold_weights(variant_dir), variant_dir)
 
-    def test_ensure_fold_weights_downloads_missing(self):
-        """With folds missing, ensure_fold_weights downloads them via the hub
-        and verifies them against the expected hashes."""
+    def test_ensure_fold_weights_raises_when_missing(self):
+        """Missing folds raise FileNotFoundError with download guidance."""
         with tempfile.TemporaryDirectory() as tmp:
             variant_dir = os.path.join(tmp, "models", "model_250")
             os.makedirs(variant_dir)
-
-            def fake_download(repo_id, local_dir, allow_patterns):
-                for i in range(FOLD_COUNT):
-                    with open(os.path.join(local_dir, "models", "model_250", f"fold{i}.pth"), "wb") as f:
-                        payload = bytes([i]) + b"\x00" * 1024
-                        f.write(payload)
-
-            import hashlib
-
-            import huggingface_hub
-
-            with mock.patch.object(huggingface_hub, "snapshot_download", side_effect=fake_download):
-                # expected hashes must match what the fake downloader writes for
-                # the verification step to pass; write deterministic content and
-                # derive the expected hashes from it.
-                payloads = {}
-                for i in range(FOLD_COUNT):
-                    payloads[f"models/model_250/fold{i}.pth"] = bytes([i]) + b"\x00" * 1024
-                expected = {k: hashlib.sha256(v).hexdigest() for k, v in payloads.items()}
-                self.assertEqual(nga_models.ensure_fold_weights(variant_dir, expected_hashes=expected), variant_dir)
-                for i in range(FOLD_COUNT):
-                    self.assertTrue(os.path.exists(os.path.join(variant_dir, f"fold{i}.pth")))
-
-    def test_ensure_fold_weights_raises_on_failed_download(self):
-        """A downloader that produces no files raises RuntimeError."""
-        with tempfile.TemporaryDirectory() as tmp:
-            variant_dir = os.path.join(tmp, "models", "model_250")
-            os.makedirs(variant_dir)
-            import huggingface_hub
-
-            with mock.patch.object(huggingface_hub, "snapshot_download", return_value=None):
-                with self.assertRaises(RuntimeError):
-                    nga_models.ensure_fold_weights(variant_dir, expected_hashes={})
-
-    def test_ensure_fold_weights_raises_without_huggingface_hub(self):
-        """When huggingface_hub is unavailable and folds are missing, the
-        function raises RuntimeError with manual-download guidance."""
-        with tempfile.TemporaryDirectory() as tmp:
-            variant_dir = os.path.join(tmp, "models", "model_250")
-            os.makedirs(variant_dir)
-            with mock.patch.dict(sys.modules, {"huggingface_hub": None}):
-                with self.assertRaises(RuntimeError) as ctx:
-                    nga_models.ensure_fold_weights(variant_dir, expected_hashes={})
+            with self.assertRaises(FileNotFoundError) as ctx:
+                nga_models.ensure_fold_weights(variant_dir)
             self.assertIn("large_files.yml", str(ctx.exception))
 
     def test_select_slices_branches(self):
         """The depth handling: D==num_frames+1 drops the last slice;
         D>num_frames subsamples with linspace indices; D<num_frames pads by
         repeating the final slice."""
-        from nga_preprocess import select_slices
+        select_slices = nga_preprocess.select_slices
 
         # D==49: drop the last slice.
         x49 = torch.arange(49, dtype=torch.float32).reshape(1, 49, 1, 1).expand(1, 49, 2, 2)
@@ -655,6 +610,43 @@ class TestNGALHTBundle(unittest.TestCase):
             out = nga_preprocess.preprocess_vol_trilinear("unused.vol", 48, 256)
         self.assertEqual(tuple(out.shape), (1, 48, 256, 256))
 
+    def test_save_outputs_clips_raw_maps(self):
+        """run_inference_and_save treats decoder outputs as raw 0-1 scores:
+        it clips to [0, 1] (no sigmoid) and writes an all-zero map when a
+        class has no majority."""
+        import json
+
+        import tifffile
+
+        class _StubEnsemble:
+            def forward_vol(self, x):
+                seg = torch.full((1, 2, 2, 4, 4), 0.25)
+                seg[0, 0, 0, 0, 0] = -0.5
+                seg[0, 0, 0, 0, 1] = 1.2
+                return {
+                    "has_positive": True,
+                    "nga": {
+                        "cls_probs": [0.9] * 5,
+                        "votes": [True] * 5,
+                        "majority_yes": True,
+                        "ensemble_seg": seg[0, 0],
+                    },
+                    "lht": {"cls_probs": [0.1] * 5, "votes": [False] * 5, "majority_yes": False, "ensemble_seg": None},
+                }
+
+        with tempfile.TemporaryDirectory() as tmp:
+            run_inference_and_save(_StubEnsemble(), torch.zeros(1, 1, 2, 4, 4), tmp, "vol.vol")
+            out = tifffile.imread(os.path.join(tmp, "vol_seg.tiff"))
+            self.assertEqual(out.shape, (2, 2, 4, 4))
+            self.assertEqual(int(out[0, 0, 0, 0]), 0)
+            self.assertEqual(int(out[0, 0, 0, 1]), 255)
+            self.assertEqual(int(out[0, 1, 0, 0]), int(0.25 * 255))
+            self.assertEqual(int(out[1].max()), 0)
+            with open(os.path.join(tmp, "vol_cls.json")) as f:
+                cls = json.load(f)
+            self.assertTrue(cls["nga"]["majority_yes"])
+            self.assertFalse(cls["lht"]["majority_yes"])
+
     def test_configs_wiring(self):
         """Both shipped configs parse and wire the right components: model_250
         uses preprocess_vol and the model_250 checkpoint dir; model_125 uses
@@ -666,6 +658,7 @@ class TestNGALHTBundle(unittest.TestCase):
             parser = ConfigParser()
             parser.read_config(os.path.join(BUNDLE_ROOT, "configs", cfg))
             self.assertEqual(parser.get("preprocessing")["_target_"], "scripts." + pre)
+            self.assertEqual(parser.get("network_def")["_target_"], "scripts.nga_models.build_model")
             models_cfg = parser.get("models")
             self.assertEqual(models_cfg["_target_"], "scripts.nga_models.build_fold_models_on_device")
             self.assertIn(sub, models_cfg["models_dir"])
@@ -694,7 +687,9 @@ class TestNGALHTBundle(unittest.TestCase):
         (large files) and forward_vol returns 5 per-fold probs, 5 boolean
         votes and, when a class has the majority, yes-voter-averaged seg
         logits (48, 256, 256)."""
-        for variant in ("model_250", "model_125"):
+        variants = [v for v in ("model_250", "model_125") if os.path.isdir(os.path.join(BUNDLE_ROOT, "models", v))]
+        self.assertIn("model_250", variants)
+        for variant in variants:
             fold_models = nga_models.build_fold_models(os.path.join(BUNDLE_ROOT, "models", variant))
             self.assertEqual(len(fold_models), 5)
             self.assertFalse(any(m.training for m in fold_models))
@@ -717,8 +712,14 @@ class TestNGALHTBundle(unittest.TestCase):
         """Deterministic FoldEnsemble contract with stub folds: majority is
         >= 3/5 votes, ensemble seg logits average the yes-voting folds only,
         and classes without a majority get None."""
+        from monai.inferers import Inferer
+
         models = [_StubFold(0.9 if i < 3 else 0.1, 0.9 if i < 2 else 0.1, fill=i + 1) for i in range(5)]
-        out = FoldEnsemble(models).forward_vol(torch.rand(VOLUME_SHAPE))
+        ensemble = FoldEnsemble(models)
+        self.assertIsInstance(ensemble, Inferer)
+        x = torch.rand(VOLUME_SHAPE)
+        out = ensemble.forward_vol(x)
+        self.assertEqual(ensemble(x)["nga"]["votes"], out["nga"]["votes"])
         self.assertTrue(out["has_positive"])
         self.assertEqual(out["nga"]["votes"], [True, True, True, False, False])
         self.assertEqual(out["lht"]["votes"], [True, True, False, False, False])

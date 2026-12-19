@@ -1,14 +1,19 @@
 import torch
+from monai.inferers import Inferer
 
 VOTE_THRESHOLD = 3  # of 5
 CLS_THRESHOLD = 0.5  # per-model binary vote threshold
 CLASS_NAMES = ("nga", "lht")
 
 
-class FoldEnsemble:
+class FoldEnsemble(Inferer):
     def __init__(self, models: list):
         assert len(models) == 5, f"expected 5 fold models, got {len(models)}"
         self.models = models
+
+    def __call__(self, inputs: torch.Tensor, network=None, *args, **kwargs):
+        """Run the fold ensemble on one volume (MONAI Inferer interface)."""
+        return self.forward_vol(inputs)
 
     @torch.no_grad()
     def forward_vol(self, x: torch.Tensor):

@@ -1,6 +1,6 @@
 """Preprocessing: raw .vol file -> model input tensor.
 
-1. volFile(path).oct -> (D, H=496, W=1024) uint8
+1. VolFile(path).oct -> (D, H=496, W=1024) uint8
 2. per-volume min-max normalize to [0, 1] float
 3. channel dim -> (1, D, H, W)
 4. slice handling to num_frames=48:
@@ -12,7 +12,8 @@
 
 import torch
 import torch.nn.functional as F
-from OCTtoNumpy import volFile
+
+from .OCTtoNumpy import VolFile
 
 NUM_FRAMES = 48
 INPUT_SIZE = 256
@@ -27,7 +28,7 @@ def load_volume(path: str) -> torch.Tensor:
     Returns:
         torch.Tensor: (D, H, W) uint8 OCT volume.
     """
-    return volFile(path).oct
+    return VolFile(path).oct
 
 
 def normalize_minmax(volume) -> torch.Tensor:

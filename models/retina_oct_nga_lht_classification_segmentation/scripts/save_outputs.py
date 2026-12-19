@@ -3,17 +3,19 @@ import os
 
 import numpy as np
 import tifffile
-from scipy.special import expit as sigmoid
 
 
 def run_inference_and_save(ensemble, input_tensor, output_dir, input_vol_path):
     """Run the 5-fold ensemble on one input volume and save its outputs.
 
-    Writes the ensemble segmentation probability maps to
+    Writes the ensemble segmentation maps to
     ``<output_dir>/<volume>_seg.tiff`` (multi-page TIFF, channels = [nga, lht],
     pages = B-scans, uint8) and the classification summary (per-fold
     probabilities and majority decision per class) to
     ``<output_dir>/<volume>_cls.json``; the same summary is printed to stdout.
+    The segmentation decoder outputs are least-squares occupancy fits already on
+    a 0-1 scale, so they are clipped (not passed through a sigmoid) before
+    uint8 conversion.
 
     Args:
         ensemble (scripts.ensemble.FoldEnsemble): The loaded 5-fold ensemble.
@@ -34,14 +36,14 @@ def run_inference_and_save(ensemble, input_tensor, output_dir, input_vol_path):
     seg = np.stack(
         [
             (
-                sigmoid(out[name]["ensemble_seg"].float().cpu().numpy())
+                np.clip(out[name]["ensemble_seg"].float().cpu().numpy(), 0.0, 1.0)
                 if out[name]["ensemble_seg"] is not None
                 else np.zeros(shape, dtype=np.float32)
             )
             for name in ("nga", "lht")
         ]
     )
-    seg_u8 = (np.clip(seg, 0.0, 1.0) * 255).astype(np.uint8)
+    seg_u8 = (seg * 255).astype(np.uint8)
     tifffile.imwrite(
         os.path.join(output_dir, f"{vol_id}_seg.tiff"), seg_u8, metadata={"axes": "CZYX"}, compression="deflate"
     )
@@ -60,7 +62,7 @@ def run_inference_and_save(ensemble, input_tensor, output_dir, input_vol_path):
         print(f"{name}: per-fold probs {probs}, majority " f"{'yes' if out[name]['majority_yes'] else 'no'}")
     print(
         f"segmentation maps saved to {os.path.join(output_dir, f'{vol_id}_seg.tiff')} "
-        f"(channels [nga, lht], display cutoffs nGA 0.55 / LHT 0.55)"
+        f"(channels [nga, lht], display cutoffs nGA 0.222 / LHT 0.217)"
     )
     print(f"classification summary saved to {cls_path}")
     return out

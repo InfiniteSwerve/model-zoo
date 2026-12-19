@@ -1,6 +1,10 @@
+from typing import Tuple
+
+import torch
 import torch.nn as nn
 import torch.nn.functional as F
-from vit_encoder import VisionTransformer
+
+from .vit_encoder import VisionTransformer
 
 
 class ViT3DSegmentation(nn.Module):
@@ -26,7 +30,7 @@ class ViT3DSegmentation(nn.Module):
             tuple: (classification logits, class-token embedding,
                 segmentation logits at volume resolution).
         """
-        vol_size = x.shape[2:]
+        vol_size = (x.shape[2], x.shape[3], x.shape[4])
         cls_logits, patch_embeddings = self.encoder(x)
         cls_embeddings = patch_embeddings[:, 0]
         segmentation_output = self.decoder(patch_embeddings[:, 1:], vol_size)
@@ -57,7 +61,7 @@ class DecoderLinear3D(nn.Module):
             if module.bias is not None:
                 nn.init.constant_(module.bias, 0)
 
-    def forward(self, x, vol_size):
+    def forward(self, x: torch.Tensor, vol_size: Tuple[int, int, int]) -> torch.Tensor:
         """Map patch embeddings to full-volume segmentation logits.
 
         Args:
@@ -68,12 +72,12 @@ class DecoderLinear3D(nn.Module):
         Returns:
             torch.Tensor: Per-class logits of shape (B, n_cls, D, H, W).
         """
-        D, H, W = vol_size
-        grid_size = D // self.t_patch_size, H // self.patch_size, W // self.patch_size
+        d, h, w = vol_size
+        grid_size = d // self.t_patch_size, h // self.patch_size, w // self.patch_size
 
         x = self.head(x)
         x = x.reshape(x.shape[0], grid_size[0], grid_size[1], grid_size[2], x.shape[-1]).permute(0, 4, 1, 2, 3)
-        x = F.interpolate(x, size=(D, H, W), mode="trilinear", align_corners=False)
+        x = F.interpolate(x, size=(d, h, w), mode="trilinear", align_corners=False)
 
         return x
 
@@ -82,13 +86,7 @@ def build_model():
     """Bundle entry point: encoder/decoder configs from config_multitask with
     the inference overrides num_frames=48 and n_cls=2; flash-named checkpoint
     keys are remapped at load time (see load_weights)."""
-    import sys
-    from pathlib import Path
-
-    here = Path(__file__).resolve().parent
-    if str(here) not in sys.path:
-        sys.path.insert(0, str(here))
-    from config_multitask import decoder_config, encoder_config
+    from .config_multitask import decoder_config, encoder_config
 
     enc = dict(encoder_config)
     dec = dict(decoder_config)
@@ -97,86 +95,34 @@ def build_model():
     return ViT3DSegmentation(encoder_config=enc, decoder_config=dec)
 
 
-def ensure_fold_weights(
-    models_dir, repo_id="InfiniteSwerve/retina_oct_nga_lht_classification_segmentation", expected_hashes=None
-):
-    """Fetch this variant's fold checkpoints from the Hugging Face hub when
-    they are not present under models_dir, then sha256-verify all five folds
-    (freshly downloaded or already on disk) against large_files.yml.
+def ensure_fold_weights(models_dir):
+    """Check that all five fold checkpoints are present under models_dir.
+
+    Model-zoo CI and the released bundle provide the checkpoints listed in
+    ``large_files.yml`` alongside the code, so no runtime download is done.
 
     Args:
         models_dir (str): Directory that must contain fold0.pth ... fold4.pth.
-        repo_id (str): Hugging Face repository hosting the weights.
-        expected_hashes (dict): Optional {path: sha256} overrides; parsed from
-            large_files.yml when None.
 
     Returns:
-        str: models_dir, once all five fold checkpoints are present and match
-            their recorded hashes.
+        str: models_dir, once all five fold checkpoints are present.
     """
-    import hashlib
     import os
 
-    variant = os.path.basename(os.path.normpath(models_dir))
     missing = [f"fold{i}.pth" for i in range(5) if not os.path.exists(os.path.join(models_dir, f"fold{i}.pth"))]
     if missing:
-        local_dir = os.path.dirname(os.path.dirname(os.path.abspath(models_dir)))
-        try:
-            from huggingface_hub import snapshot_download
-        except ImportError as e:
-            raise RuntimeError(
-                f"{len(missing)} fold checkpoint(s) missing under {models_dir} and "
-                "huggingface_hub is not installed. Install it (pip install huggingface_hub) "
-                "or download the weights manually as listed in large_files.yml."
-            ) from e
-        snapshot_download(repo_id=repo_id, local_dir=local_dir, allow_patterns=[f"models/{variant}/*"])
-        still = [
-            f
-            for i, f in [(i, f"fold{i}.pth") for i in range(5)]
-            if not os.path.exists(os.path.join(models_dir, f"fold{i}.pth"))
-        ]
-        if still:
-            raise RuntimeError(f"download did not produce {still} under {models_dir}")
-    expected = expected_hashes or _large_file_hashes(os.path.dirname(os.path.dirname(os.path.abspath(models_dir))))
-    for i in range(5):
-        rel = f"models/{variant}/fold{i}.pth"
-        if rel not in expected:
-            raise RuntimeError(f"no hash for {rel} in large_files.yml")
-        h = hashlib.sha256()
-        with open(os.path.join(models_dir, f"fold{i}.pth"), "rb") as f:
-            for chunk in iter(lambda: f.read(1 << 22), b""):
-                h.update(chunk)
-        if h.hexdigest() != expected[rel]:
-            raise RuntimeError(
-                f"sha256 mismatch for {rel}: file does not match large_files.yml; " "delete it and re-download"
-            )
+        raise FileNotFoundError(
+            f"missing fold checkpoint(s) under {models_dir}: {missing}; "
+            "download them per large_files.yml (model-zoo CI/release provides them under models/)."
+        )
     return models_dir
-
-
-def _large_file_hashes(bundle_root):
-    """Parse large_files.yml into {path: hash_val}."""
-    import os
-
-    import yaml
-
-    with open(os.path.join(bundle_root, "large_files.yml")) as f:
-        entries = yaml.safe_load(f)["large_files"]
-    out = {}
-    for entry in entries:
-        path = entry.get("path")
-        hash_val = entry.get("hash_val")
-        if not path or not hash_val:
-            raise RuntimeError(f"large_files.yml entry is missing path or hash_val: {entry}")
-        out[path] = hash_val
-    return out
 
 
 def build_fold_models(models_dir):
     """Load the bundle's 5 fold checkpoints (models/fold{0..4}.pth).
 
     Args:
-        models_dir (str): Directory holding the fold checkpoints; fetched from
-            Hugging Face when missing (see ensure_fold_weights).
+        models_dir (str): Directory holding the fold checkpoints.
 
     Returns:
         list: Five eval-mode ViT3DSegmentation models, one per fold, ready for
@@ -205,7 +151,7 @@ def load_finetuned_shim(model, ckpt_path):
     Returns:
         tuple: (model, checkpoint dict, load_state_dict message).
     """
-    from load_weights import load_finetuned
+    from .load_weights import load_finetuned
 
     return load_finetuned(model, ckpt_path)
 

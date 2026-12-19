@@ -10,7 +10,7 @@ import numpy as np  # noqa: E402
 import tifffile  # noqa: E402
 from scipy import ndimage  # noqa: E402
 
-DISPLAY_CUTOFFS = {"nga": 0.55, "lht": 0.55}
+DISPLAY_CUTOFFS = {"nga": 0.222, "lht": 0.217}
 CLASS_NAMES = ("nga", "lht")
 CLASS_COLORS = ("lime", "red")
 BUNDLE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -32,9 +32,8 @@ def largest_component_bbox(mask):
     best, best_box = 0, None
     for cid in range(1, n + 1):
         ys, xs = np.where(labels == cid)
-        area = (xs.max() - xs.min() + 1) * (ys.max() - ys.min() + 1)
-        if area > best:
-            best = area
+        if len(xs) > best:
+            best = len(xs)
             best_box = (xs.min(), xs.max(), ys.min(), ys.max())
     return best_box
 
@@ -113,13 +112,13 @@ def main():
         "--threshold-nga",
         type=float,
         default=DISPLAY_CUTOFFS["nga"],
-        help="display cutoff for nGA overlays (default: 0.55)",
+        help="display cutoff for nGA overlays (default: 0.222)",
     )
     ap.add_argument(
         "--threshold-lht",
         type=float,
         default=DISPLAY_CUTOFFS["lht"],
-        help="display cutoff for LHT overlays (default: 0.55)",
+        help="display cutoff for LHT overlays (default: 0.217)",
     )
     ap.add_argument("--heatmap", action="store_true", help="render probability heatmaps instead of bounding boxes")
     ap.add_argument("--no-bbox", action="store_true", help="hide the bounding boxes in bbox mode")
@@ -127,7 +126,12 @@ def main():
     ap.add_argument("--slices", type=int, default=4, help="panels in the overview figure (default 4)")
     args = ap.parse_args()
 
-    import nga_preprocess
+    if __package__ in (None, ""):
+        import sys
+
+        if BUNDLE_ROOT not in sys.path:
+            sys.path.insert(0, BUNDLE_ROOT)
+    from scripts import nga_preprocess
 
     stem = os.path.splitext(os.path.basename(args.vol))[0]
     tiff = args.tiff or os.path.join(BUNDLE_ROOT, "eval", args.variant, f"{stem}_seg.tiff")
@@ -143,7 +147,7 @@ def main():
     else:
         bscans = nga_preprocess.preprocess_vol(args.vol)[0].numpy()  # (48, H, W) in [0, 1]
 
-    header = nga_preprocess.volFile(args.vol).fileHeader
+    header = nga_preprocess.VolFile(args.vol).file_header
     um_per_px = header["scaleX"] * 1000.0 * header["octSizeX"] / bscans.shape[-1]
     args.um_per_px = um_per_px
 
@@ -182,7 +186,8 @@ def main():
         render_slice(axes[0], bscans[sl], (probs[0][sl], probs[1][sl]), thresholds, args, overlay=False)
         axes[0].set_title("B-scan", fontsize=9)
         render_slice(axes[1], bscans[sl], (probs[0][sl], probs[1][sl]), thresholds, args, boxes=slice_boxes)
-        axes[1].set_title("localization", fontsize=9)
+        width_title = axes[1].get_title()
+        axes[1].set_title("localization" + (", " + width_title if width_title else ""), fontsize=9)
         fig.tight_layout()
         out_png = os.path.join(mode_dir, f"bscan_{sl:02d}.png")
         fig.savefig(out_png, dpi=110)
