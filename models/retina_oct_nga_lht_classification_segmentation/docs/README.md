@@ -29,7 +29,7 @@ and inference:
   lesions >=250 um wide; volumes are sampled to 48 B-scans and bilinearly resized to 256 x 256 per
   slice. Its five fold checkpoints are listed in `large_files.yml` and included in the model-zoo
   bundle/release.
-- **model_125** (secondary; `configs/inference_model_125.json`): segmentation labels use all
+- **model_125** (secondary; `configs/model_125.json` override fragment): segmentation labels use all
   hypertransmission lesions >=125 um; volumes are resized as a whole with monai trilinear
   interpolation to (48, 256, 256). Its checkpoints are hosted separately on the same Hugging Face
   repository (`models/model_125/fold{0..4}.pth`, under
@@ -78,30 +78,32 @@ Classification (out-of-fold pooled predictions, n=719 volumes; model_250): nGA A
 (AUPRC 0.958); LHyperT AUC 0.948 (AUPRC 0.926).
 
 Localization (per-slice AUC against GT-positive B-scans, mean over folds, same out-of-fold
-protocol): model_250 nGA 0.980 / LHT 0.967; model_125 nGA 0.975 / LHT 0.964.
+protocol): model_250 nGA 0.980 / LHyperT 0.967; model_125 nGA 0.975 / LHyperT 0.964.
 
 ## INSTALL
 Tested with python 3.10+, torch 2.9.0, monai 1.5.1 and timm 1.0.20 (see `configs/metadata.json` for
 the full dependency list). The model_250 fold checkpoints are downloaded per `large_files.yml` into
 `models/model_250/` (model-zoo CI and the released bundle provide them alongside the code); no
 runtime download is performed. The model_125 checkpoints are hosted separately on the Hugging Face
-repository and must be downloaded into `models/model_125/` to run `configs/inference_model_125.json`.
+repository and must be downloaded into `models/model_125/` to run the model_125 override fragment
+(`configs/model_125.json`).
 
 TorchScript/TensorRT bundle export is not configured because the bundle provides per-fold
-checkpoints rather than a single `models/model.pt` (the network itself is TorchScript-compatible).
+checkpoints rather than a single `models/model.pt`.
 
 ## USAGE
-Run from the bundle directory (`models/retina_oct_nga_lht_classification_segmentation/`) and set the
-input volume, then run the ensemble through either config:
+Run from the bundle directory (`models/retina_oct_nga_lht_classification_segmentation/`, or pass
+`--bundle_root` to the run command) and provide the input volume as a config override:
 
 ```bash
-export INPUT_VOL=/path/to/volume.vol
-python -m monai.bundle run --config_file configs/inference.json           # model_250 (shipped weights)
-python -m monai.bundle run --config_file configs/inference_model_125.json # model_125 (weights hosted separately)
+python -m monai.bundle run --config_file configs/inference.json --input_vol_path /path/to/volume.vol
+python -m monai.bundle run --config_file "['configs/inference.json','configs/model_125.json']" \
+    --input_vol_path /path/to/volume.vol
 ```
 
-Each config writes under its own `eval/<variant>/` directory, so the two variants never overwrite
-each other's outputs. The run writes two things:
+The first runs model_250 (shipped weights); the second applies the model_125 override fragment
+(weights hosted separately). Each config writes under its own `eval/<variant>/` directory, so the
+two variants never overwrite each other's outputs. The run writes two things:
 
 - **Classification**: per-fold sigmoid probabilities (one per fold) and the majority decision for
   each class (`nga`, `lht`), printed to stdout and saved to `eval/<variant>/<volume>_cls.json`. The
@@ -109,27 +111,30 @@ each other's outputs. The run writes two things:
 - **Localization maps**: a multi-page TIFF at `eval/<variant>/<volume>_seg.tiff` with two channels
   (`nga`, `lht`) of one page per B-scan -- 96 TIFF pages in total (2 x 48 pages of 256 x 256) --
   holding the ensemble decoder maps (clipped raw outputs, not sigmoid probabilities) as uint8.
-  Binarize at the display cutoffs (model_250: 0.222 nGA / 0.217 LHT; model_125: 0.219 nGA / 0.209
-  LHT); values below the cutoff are display-level noise, not absences.
+  Binarize at the display cutoffs (model_250: 0.222 nGA / 0.217 LHyperT; model_125: 0.219 nGA /
+  0.209 LHyperT); values below the cutoff are display-level noise, not absences.
 
 ### VISUALIZATION
 `scripts/visualize.py` renders the localization output for every B-scan whose decoder map meets
 the display cutoff (no GPU, no weights, no annotations required):
 
 ```bash
-python scripts/visualize.py --vol /path/to/volume.vol [--variant model_125] [--tiff eval/model_250/<volume>_seg.tiff]
+python scripts/visualize.py --vol /path/to/volume.vol [--variant model_125] \
+    [--bundle_root /path/to/bundle] [--tiff eval/model_250/<volume>_seg.tiff]
 ```
 
-By default it reads the seg TIFF from the bundle's `eval/model_250/` directory (`--variant
-model_125` selects `eval/model_125/`) and writes to `visualizations/` under the bundle root (pass
-`--tiff` / `--out` to point elsewhere). The displayed B-scans must come
-from the same preprocessing used at inference: `--preprocess` follows `--variant` by default
-(bilinear for model_250, trilinear for model_125, the latter requires `monai`); override it with
-`--preprocess bilinear` or `--preprocess trilinear` when pointing at custom outputs. It writes
-`visualizations/<volume>/`:
+`--bundle_root` defaults to the script's bundle directory and is used to resolve the default seg
+TIFF (`<bundle_root>/eval/<variant>/<volume>_seg.tiff`) and default output
+(`<bundle_root>/visualizations/`), so the script works from any working directory. `--variant`
+selects the inference variant's `eval/` directory; `--tiff` / `--out` override the paths. The
+displayed B-scans must come from the same preprocessing used at inference: `--preprocess` follows
+`--variant` by default (bilinear for model_250, trilinear for model_125, the latter requires
+`monai`); override it with `--preprocess bilinear` or `--preprocess trilinear` when pointing at
+custom outputs. `--threshold-nga` / `--threshold-lht` likewise default to the variant's configured
+display cutoffs and can be overridden. It writes `visualizations/<volume>/`:
 - `<mode>/bscan_<index>.png` for each qualifying B-scan, where `<mode>` is `bbox` for the default
   rendering or `heatmap` with `--heatmap`: the B-scan on the left, the localization on the
-  right -- nGA in green, LHT in red -- as bounding boxes generated from the thresholded decoder
+  right -- nGA in green, LHyperT in red -- as bounding boxes generated from the thresholded decoder
   maps (largest connected component at the display cutoff), or score heatmaps in heatmap mode.
   The two modes write to separate subdirectories, so they never overwrite each
   other; `--grid` additionally writes `<mode>/grid.png`, a multi-panel overview in the current
@@ -146,8 +151,8 @@ Requires `matplotlib` and `scipy`.
 Classification uses a majority vote of the per-fold sigmoid probabilities at the standard 0.5
 threshold. The segmentation display cutoffs apply directly to the clipped raw ensemble decoder
 maps and are the sensitivity/specificity crossover points on out-of-fold validation volumes:
-model_250 0.222 nGA / 0.217 LHT (pooled across all five held-out folds); model_125 0.219 nGA /
-0.209 LHT (held-out fold 0).
+model_250 0.222 nGA / 0.217 LHyperT (pooled across all five held-out folds); model_125 0.219 nGA /
+0.209 LHyperT (held-out fold 0).
 
 ## **System Configuration**
 Inference runs on a single GPU (tested on an NVIDIA B300 with torch 2.9.0); the 5-fold ensemble

@@ -25,7 +25,8 @@ deterministically with stub models.
 CPU-only tests cover the checkpoint contract (the remapped fold state dict
 must match the bundle model exactly, with the fitted segmentation head), the
 local weight-presence check, raw-map clipping in the output writer, the
-preprocessing slice/normalization logic, and both inference configs' wiring.
+preprocessing slice/normalization logic, and the base config plus model_125
+override-fragment wiring.
 The full-model tests require a GPU (the model-zoo unit-test CI provides one);
 they are skipped with a message when CUDA is unavailable.  Set ``BUNDLE_ROOT``
 to test a bundle checked out outside the default zoo repo layout.
@@ -63,11 +64,11 @@ VOLUME_SHAPE = (1, 1, 48, 256, 256)
 FOLD_COUNT = 5
 
 # Golden-value regression references for test_reference_fold_logits: per-fold
-# classification logits and 8 evenly-spaced flattened segmentation-logit
-# samples per class, for a seeded input (torch.manual_seed(0) ->
+# classification logits and 8 evenly-spaced flattened segmentation-decoder
+# output samples per class, for a seeded input (torch.manual_seed(0) ->
 # torch.rand(VOLUME_SHAPE)), recorded on GPU from the verified pre-PR state.
-# Compared against float logits with atol 1e-3 -- deliberately NOT against the
-# uint8 TIFF, whose 1/255 rounding would hide sub-0.004 probability drift.
+# Compared against float decoder outputs with atol 1e-3 -- deliberately NOT
+# against the uint8 TIFF, whose 1/255 rounding would hide sub-0.004 score drift.
 GOLDEN_FOLD_LOGITS = {
     "model_250": [
         {
@@ -468,8 +469,8 @@ GOLDEN_FOLD_LOGITS = {
 
 class _StubFold(torch.nn.Module):
     """Minimal stand-in for one fold model with fixed class logits and seg
-    logits filled with a per-fold constant, so FoldEnsemble's voting and
-    yes-voter averaging can be checked deterministically."""
+    decoder outputs filled with a per-fold constant, so FoldEnsemble's voting
+    and yes-voter averaging can be checked deterministically."""
 
     def __init__(self, nga_prob, lht_prob, fill):
         super().__init__()
@@ -480,19 +481,22 @@ class _StubFold(torch.nn.Module):
     def forward(self, x):
         cls_logits = torch.tensor([[self.nga_logit, self.lht_logit]], device=x.device)
         cls_embedding = torch.zeros(1, 1024, device=x.device)
-        seg_logits = torch.zeros(1, 2, 48, 256, 256, device=x.device)
-        seg_logits[:, 0] = self.fill
-        return cls_logits, cls_embedding, seg_logits
+        seg_outputs = torch.zeros(1, 2, 48, 256, 256, device=x.device)
+        seg_outputs[:, 0] = self.fill
+        return cls_logits, cls_embedding, seg_outputs
 
 
-class TestNGALHTBundle(unittest.TestCase):
+MODEL250_FOLD0 = os.path.join(BUNDLE_ROOT, "models", "model_250", "fold0.pth")
+
+
+class TestNGALHyperTClassificationBundle(unittest.TestCase):
+    @unittest.skipUnless(os.path.exists(MODEL250_FOLD0), "requires downloaded model_250 fold0 checkpoint")
     def test_checkpoint_contract(self):
         """The distributed model_250 fold0 checkpoint, after the flash-key
         remap, loads into the bundle model with strict key-set equality, and
         its decoder head is the fitted one (non-zero bias; the training-time
         head had exactly zero bias)."""
-        ckpt_path = os.path.join(BUNDLE_ROOT, "models", "model_250", "fold0.pth")
-        ckpt = torch.load(ckpt_path, map_location="cpu", weights_only=True)
+        ckpt = torch.load(MODEL250_FOLD0, map_location="cpu", weights_only=True)
         state = remap_flash_to_nonflash(ckpt)
         model = nga_models.build_model()
         self.assertEqual(set(state.keys()), set(model.state_dict().keys()))
@@ -503,16 +507,16 @@ class TestNGALHTBundle(unittest.TestCase):
     @unittest.skipUnless(torch.cuda.is_available(), GPU_REQUIRED_MSG)
     def test_reference_fold_logits(self):
         """Golden-value regression: per-fold classification logits and sampled
-        segmentation logits on a seeded, structured random volume (a bright
-        depth band swept across B-scans, so the seg maps vary spatially and a
-        transposed decoder grid moves them far), for both variants.
+        segmentation decoder outputs on a seeded, structured random volume (a
+        bright depth band swept across B-scans, so the seg maps vary spatially
+        and a transposed decoder grid moves them far), for both variants.
 
         Runs with deterministic algorithms, the math SDPA backend, and TF32
         disabled (cudnn-conv and matmul ``fp32_precision`` set to ``ieee``):
         TF32's availability differs by GPU generation and would otherwise
-        make the recorded values hardware-specific. Compares float logits
-        (not the uint8 TIFF, whose 1/255 rounding would hide sub-0.004
-        probability drift) against GOLDEN_FOLD_LOGITS with atol 1e-3 -- large
+        make the recorded values hardware-specific. Compares float decoder
+        outputs (not the uint8 TIFF, whose 1/255 rounding would hide sub-0.004
+        score drift) against GOLDEN_FOLD_LOGITS with atol 1e-3 -- large
         enough to absorb cross-GPU/algorithm noise, still orders of magnitude
         below the 0.01-plus shifts that real defects (wrong LayerNorm eps,
         transposed grid, reordered qkv) produce.
@@ -602,6 +606,12 @@ class TestNGALHTBundle(unittest.TestCase):
         self.assertTrue(torch.equal(out30[:, :30], x30))
         self.assertTrue(torch.equal(out30[:, 30:], x30[:, -1:].expand(1, 18, 2, 2)))
 
+    def test_normalize_minmax_constant(self):
+        """A constant volume normalizes to zeros instead of dividing by zero."""
+        out = nga_preprocess.normalize_minmax(torch.full((2, 2), 7.0))
+        self.assertEqual(tuple(out.shape), (2, 2))
+        self.assertEqual(float(out.abs().max()), 0.0)
+
     def test_preprocess_vol_trilinear_shape(self):
         """preprocess_vol_trilinear returns (1, 48, 256, 256) for any input
         depth (monai Resized trilinear over the whole volume)."""
@@ -612,30 +622,35 @@ class TestNGALHTBundle(unittest.TestCase):
 
     def test_save_outputs_clips_raw_maps(self):
         """run_inference_and_save treats decoder outputs as raw 0-1 scores:
-        it clips to [0, 1] (no sigmoid) and writes an all-zero map when a
-        class has no majority."""
+        it clips to [0, 1] (no sigmoid), writes an all-zero map when a class
+        has no majority, and prints the config-provided display cutoffs."""
+        import contextlib
+        import io
         import json
 
         import tifffile
 
-        class _StubEnsemble:
-            def forward_vol(self, x):
-                seg = torch.full((1, 2, 2, 4, 4), 0.25)
-                seg[0, 0, 0, 0, 0] = -0.5
-                seg[0, 0, 0, 0, 1] = 1.2
-                return {
-                    "has_positive": True,
-                    "nga": {
-                        "cls_probs": [0.9] * 5,
-                        "votes": [True] * 5,
-                        "majority_yes": True,
-                        "ensemble_seg": seg[0, 0],
-                    },
-                    "lht": {"cls_probs": [0.1] * 5, "votes": [False] * 5, "majority_yes": False, "ensemble_seg": None},
-                }
+        seg = torch.full((1, 2, 2, 4, 4), 0.25)
+        seg[0, 0, 0, 0, 0] = -0.5
+        seg[0, 0, 0, 0, 1] = 1.2
+        ensemble_out = {
+            "has_positive": True,
+            "shape": (2, 4, 4),
+            "nga": {
+                "cls_probs": [0.9] * 5,
+                "votes": [True] * 5,
+                "majority_yes": True,
+                "ensemble_seg": seg[0, 0],
+            },
+            "lht": {"cls_probs": [0.1] * 5, "votes": [False] * 5, "majority_yes": False, "ensemble_seg": None},
+        }
 
         with tempfile.TemporaryDirectory() as tmp:
-            run_inference_and_save(_StubEnsemble(), torch.zeros(1, 1, 2, 4, 4), tmp, "vol.vol")
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                run_inference_and_save(ensemble_out, tmp, "vol.vol", {"nga": 0.219, "lht": 0.209})
+            self.assertIn("0.219", buf.getvalue())
+            self.assertIn("0.209", buf.getvalue())
             out = tifffile.imread(os.path.join(tmp, "vol_seg.tiff"))
             self.assertEqual(out.shape, (2, 2, 4, 4))
             self.assertEqual(int(out[0, 0, 0, 0]), 0)
@@ -648,27 +663,35 @@ class TestNGALHTBundle(unittest.TestCase):
             self.assertFalse(cls["lht"]["majority_yes"])
 
     def test_configs_wiring(self):
-        """Both shipped configs parse and wire the right components: model_250
-        uses preprocess_vol and the model_250 checkpoint dir; model_125 uses
-        preprocess_vol_trilinear and model_125; both drive ensemble.FoldEnsemble."""
-        for cfg, sub, pre in (
-            ("inference.json", "model_250", "nga_preprocess.preprocess_vol"),
-            ("inference_model_125.json", "model_125", "nga_preprocess.preprocess_vol_trilinear"),
-        ):
+        """The base config wires model_250; the model_125 override fragment
+        switches preprocessing, checkpoint dir, cutoffs, and output dir."""
+        configs = [
+            (["inference.json"], "model_250", "nga_preprocess.preprocess_vol", {"nga": 0.222, "lht": 0.217}),
+            (
+                ["inference.json", "model_125.json"],
+                "model_125",
+                "nga_preprocess.preprocess_vol_trilinear",
+                {"nga": 0.219, "lht": 0.209},
+            ),
+        ]
+        for cfg_files, sub, pre, cutoffs in configs:
             parser = ConfigParser()
-            parser.read_config(os.path.join(BUNDLE_ROOT, "configs", cfg))
+            parser.read_config(f=[os.path.join(BUNDLE_ROOT, "configs", cfg) for cfg in cfg_files])
             self.assertEqual(parser.get("preprocessing")["_target_"], "scripts." + pre)
             self.assertEqual(parser.get("network_def")["_target_"], "scripts.nga_models.build_model")
             models_cfg = parser.get("models")
             self.assertEqual(models_cfg["_target_"], "scripts.nga_models.build_fold_models_on_device")
             self.assertIn(sub, models_cfg["models_dir"])
             self.assertEqual(parser.get("inferer")["_target_"], "scripts.ensemble.FoldEnsemble")
+            self.assertEqual(parser.get("display_cutoffs"), cutoffs)
+            self.assertIn(sub, parser.get("output_dir"))
+            self.assertEqual(parser.get("input_vol_path"), "")
 
     @unittest.skipUnless(torch.cuda.is_available(), GPU_REQUIRED_MSG)
     def test_network_forward_output_shapes(self):
         """The config's network_def forward on a random (1, 1, 48, 256, 256)
         tensor returns cls logits (1, 2), cls embedding (1, 1024) and seg
-        logits (1, 2, 48, 256, 256)."""
+        decoder outputs (1, 2, 48, 256, 256)."""
         parser = ConfigParser()
         parser.read_config(os.path.join(BUNDLE_ROOT, "configs", "inference.json"))
         device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -676,17 +699,17 @@ class TestNGALHTBundle(unittest.TestCase):
         network.eval()
         x = torch.rand(VOLUME_SHAPE, device=device)
         with torch.no_grad():
-            cls_logits, cls_embedding, seg_logits = network(x)
+            cls_logits, cls_embedding, seg_maps = network(x)
         self.assertEqual(tuple(cls_logits.shape), (1, 2))
         self.assertEqual(tuple(cls_embedding.shape), (1, 1024))
-        self.assertEqual(tuple(seg_logits.shape), (1, 2, 48, 256, 256))
+        self.assertEqual(tuple(seg_maps.shape), (1, 2, 48, 256, 256))
 
     @unittest.skipUnless(torch.cuda.is_available(), GPU_REQUIRED_MSG)
     def test_build_fold_models_and_fold_ensemble(self):
         """For each checkpoint variant, build_fold_models loads the 5 folds
         (large files) and forward_vol returns 5 per-fold probs, 5 boolean
         votes and, when a class has the majority, yes-voter-averaged seg
-        logits (48, 256, 256)."""
+        decoder outputs (48, 256, 256)."""
         variants = [v for v in ("model_250", "model_125") if os.path.isdir(os.path.join(BUNDLE_ROOT, "models", v))]
         self.assertIn("model_250", variants)
         for variant in variants:
@@ -710,8 +733,8 @@ class TestNGALHTBundle(unittest.TestCase):
 
     def test_fold_ensemble_voting_and_averaging(self):
         """Deterministic FoldEnsemble contract with stub folds: majority is
-        >= 3/5 votes, ensemble seg logits average the yes-voting folds only,
-        and classes without a majority get None."""
+        >= 3/5 votes, ensemble seg decoder outputs average the yes-voting folds
+        only, and classes without a majority get None."""
         from monai.inferers import Inferer
 
         models = [_StubFold(0.9 if i < 3 else 0.1, 0.9 if i < 2 else 0.1, fill=i + 1) for i in range(5)]

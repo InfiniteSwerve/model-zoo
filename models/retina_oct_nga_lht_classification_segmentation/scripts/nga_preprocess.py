@@ -32,8 +32,13 @@ def load_volume(path: str) -> torch.Tensor:
 
 
 def normalize_minmax(volume) -> torch.Tensor:
-    volume = (volume - volume.min()) / (volume.max() - volume.min())
-    return torch.as_tensor(volume, dtype=torch.float32)
+    volume = torch.as_tensor(volume, dtype=torch.float32)
+    vmin = volume.min()
+    vmax = volume.max()
+    rng = vmax - vmin
+    if rng.item() == 0.0:
+        return torch.zeros_like(volume)
+    return (volume - vmin) / rng
 
 
 def select_slices(volume: torch.Tensor, num_frames: int = NUM_FRAMES) -> torch.Tensor:
@@ -60,30 +65,34 @@ def select_slices(volume: torch.Tensor, num_frames: int = NUM_FRAMES) -> torch.T
     return volume
 
 
-def preprocess_vol(path: str, num_frames: int = NUM_FRAMES, input_size: int = INPUT_SIZE) -> torch.Tensor:
+def preprocess_vol(path: str, num_frames: int = NUM_FRAMES, input_size: int = INPUT_SIZE, volume=None) -> torch.Tensor:
     """Full preprocessing pipeline for one .vol file.
 
     Args:
-        path (str): Path to the .vol file.
+        path (str): Path to the .vol file (used when volume is None).
         num_frames (int): Target number of B-scans. Defaults to NUM_FRAMES.
         input_size (int): Target spatial size after interpolation. Defaults to INPUT_SIZE.
+        volume (torch.Tensor): Optional preloaded (D, H, W) uint8 volume.
 
     Returns:
         torch.Tensor: (1, num_frames, input_size, input_size) float tensor.
     """
-    volume = normalize_minmax(load_volume(path)).unsqueeze(0)  # (1, D, H, W)
+    if volume is None:
+        volume = load_volume(path)
+    volume = normalize_minmax(volume).unsqueeze(0)  # (1, D, H, W)
     volume = select_slices(volume, num_frames)
     volume = F.interpolate(volume.float(), size=(input_size, input_size), mode="bilinear")
     return volume
 
 
-def preprocess_vol_trilinear(path: str, num_frames: int, input_size: int) -> torch.Tensor:
+def preprocess_vol_trilinear(path: str, num_frames: int, input_size: int, volume=None) -> torch.Tensor:
     """Preprocessing used by the model_125 config.
 
     Args:
-        path (str): Path to the .vol file.
+        path (str): Path to the .vol file (used when volume is None).
         num_frames (int): Target number of B-scans.
         input_size (int): Target spatial size.
+        volume (torch.Tensor): Optional preloaded (D, H, W) uint8 volume.
 
     Returns:
         torch.Tensor: (1, num_frames, input_size, input_size) tensor, resampled
@@ -91,7 +100,9 @@ def preprocess_vol_trilinear(path: str, num_frames: int, input_size: int) -> tor
     """
     from monai.transforms import Compose, Resized
 
-    volume = normalize_minmax(load_volume(path)).unsqueeze(0)
+    if volume is None:
+        volume = load_volume(path)
+    volume = normalize_minmax(volume).unsqueeze(0)
     out = Compose(
         [Resized(keys=["pixel_values"], spatial_size=(num_frames, input_size, input_size), mode="trilinear")]
     )({"pixel_values": volume})

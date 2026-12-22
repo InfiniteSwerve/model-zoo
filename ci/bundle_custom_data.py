@@ -64,7 +64,10 @@ exclude_verify_torchscript_list = [
 # the large files.
 # If a bundle contains large files that are too lage (like > 10GB), please add the bundle name into the list.
 # For bundles in this list, related tests will be skipped in Github Actions, but they will still be tested in blossom CI.
-exclude_download_large_file_list = ["maisi_ct_generative"]
+exclude_download_large_file_list = [
+    "maisi_ct_generative",
+    "retina_oct_nga_lht_classification_segmentation",
+]
 
 # This dict is used for our CI tests to install required dependencies that cannot be installed by `pip install` directly.
 # If a bundle has this kind of dependencies, please add the bundle name (key), and the path of the install script (value)

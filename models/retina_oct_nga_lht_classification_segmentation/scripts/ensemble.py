@@ -26,18 +26,19 @@ class FoldEnsemble(Inferer):
             dict: A top-level ``has_positive`` bool plus, per class (``nga``,
             ``lht``): ``cls_probs`` (list of 5 per-fold sigmoid probabilities),
             ``votes`` (list of 5 bools), ``majority_yes`` (bool),
-            ``ensemble_seg`` ((D, H, W) tensor of averaged logits, or None when
-            no majority), and ``per_model_seg`` (list of per-fold (D, H, W)
-            tensors).
+            ``ensemble_seg`` ((D, H, W) tensor of averaged decoder outputs, or
+            None when no majority), and ``per_model_seg`` (list of per-fold
+            (D, H, W) decoder-output tensors). ``shape`` records the input's
+            (D, H, W) volume shape.
         """
-        per_fold_logits, seg_logits = [], []
+        per_fold_logits, seg_outputs = [], []
         for m in self.models:
             m.eval()
             cls_logits, _cls_emb, seg = m(x)
             per_fold_logits.append(cls_logits[0])  # (2,)
-            seg_logits.append(seg[0])  # (2, D, H, W)
+            seg_outputs.append(seg[0])  # (2, D, H, W)
 
-        out = {"has_positive": False}
+        out = {"has_positive": False, "shape": tuple(x.shape[-3:])}
         for cls_idx, name in enumerate(CLASS_NAMES):
             probs = [torch.sigmoid(l[cls_idx]).item() for l in per_fold_logits]
             votes = [p > CLS_THRESHOLD for p in probs]
@@ -46,13 +47,13 @@ class FoldEnsemble(Inferer):
             if majority:
                 out["has_positive"] = True
                 yes_idx = [i for i, v in enumerate(votes) if v]
-                ens_seg = torch.stack([seg_logits[i][cls_idx] for i in yes_idx]).mean(dim=0)
+                ens_seg = torch.stack([seg_outputs[i][cls_idx] for i in yes_idx]).mean(dim=0)
 
             out[name] = {
                 "cls_probs": probs,  # [5] per-fold sigmoid probs
                 "votes": votes,  # [5] bool
                 "majority_yes": majority,
-                "ensemble_seg": ens_seg,  # (D, H, W) averaged logits, or None
-                "per_model_seg": [s[cls_idx] for s in seg_logits],
+                "ensemble_seg": ens_seg,  # (D, H, W) averaged decoder outputs, or None
+                "per_model_seg": [s[cls_idx] for s in seg_outputs],
             }
         return out

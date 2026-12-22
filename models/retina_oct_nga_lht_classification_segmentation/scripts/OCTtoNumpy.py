@@ -1,5 +1,8 @@
 # Aaron Y. Lee MD MSCI (University of Washington) Copyright 2019
 #
+# Same .vol reader as models/retinalOCT_RPD_segmentation/scripts/datasets/volReader.py
+# (attribution and porting notes below retained from that reader).
+#
 # Code ported from Markus Mayer's excellent work (https://www5.cs.fau.de/research/software/octseg/)
 #
 # Also thanks to who contributed to the original openVol.m in Markus's project

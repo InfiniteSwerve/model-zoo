@@ -1,0 +1,15 @@
+{
+    "_desc_": "model_125 override fragment: run after configs/inference.json via --config_file \"['configs/inference.json','configs/model_125.json']\". Switches the checkpoint directory to model_125, preprocessing to MONAI trilinear whole-volume resize, display cutoffs, and output directory. model_125 weights are hosted separately on Hugging Face and are not listed in large_files.yml.",
+    "+models": {
+        "models_dir": "$@ckpt_dir + '/model_125'"
+    },
+    "+preprocessing": {
+        "_target_": "scripts.nga_preprocess.preprocess_vol_trilinear",
+        "_desc_": "per-volume min-max [0,1] -> monai Resized trilinear of the whole volume to (48, 256, 256); returns (1, 48, 256, 256)"
+    },
+    "display_cutoffs": {
+        "nga": 0.219,
+        "lht": 0.209
+    },
+    "output_dir": "$os.path.join(@bundle_root, 'eval', 'model_125')"
+}

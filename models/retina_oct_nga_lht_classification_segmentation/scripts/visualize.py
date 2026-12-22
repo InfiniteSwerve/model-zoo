@@ -10,7 +10,10 @@ import numpy as np  # noqa: E402
 import tifffile  # noqa: E402
 from scipy import ndimage  # noqa: E402
 
-DISPLAY_CUTOFFS = {"nga": 0.222, "lht": 0.217}
+VARIANT_CUTOFFS = {
+    "model_250": {"nga": 0.222, "lht": 0.217},
+    "model_125": {"nga": 0.219, "lht": 0.209},
+}
 CLASS_NAMES = ("nga", "lht")
 CLASS_COLORS = ("lime", "red")
 BUNDLE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -29,31 +32,31 @@ def largest_component_bbox(mask):
     if not mask.any():
         return None
     labels, n = ndimage.label(mask)
-    best, best_box = 0, None
-    for cid in range(1, n + 1):
-        ys, xs = np.where(labels == cid)
-        if len(xs) > best:
-            best = len(xs)
-            best_box = (xs.min(), xs.max(), ys.min(), ys.max())
-    return best_box
+    if n == 0:
+        return None
+    counts = np.bincount(labels.ravel())
+    counts[0] = 0
+    cid = int(counts.argmax())
+    y_slice, x_slice = ndimage.find_objects(labels)[cid - 1]
+    return (x_slice.start, x_slice.stop - 1, y_slice.start, y_slice.stop - 1)
 
 
 def render_slice(ax, bscan, class_probs, thresholds, args, overlay=True, boxes=None):
     """Draw one B-scan panel: grayscale image plus the enabled overlays.
 
-    Overlays are probability heatmaps in heatmap mode, or bounding boxes in
-    bbox mode, and are drawn only when ``overlay`` is True.
+    Overlays are score heatmaps in heatmap mode, or bounding boxes in bbox
+    mode, and are drawn only when ``overlay`` is True.
 
     Args:
         ax (matplotlib.axes.Axes): Target axes.
         bscan (np.ndarray): Preprocessed B-scan image of shape (H, W) in [0, 1].
-        class_probs (tuple): Per-class probability maps (nga, lht), each (H, W).
+        class_probs (tuple): Per-class decoder maps (nga, lht), each (H, W).
         thresholds (tuple): Per-class display thresholds (nga, lht).
         args (argparse.Namespace): Parsed CLI options (uses the heatmap and
             no_bbox flags).
         overlay (bool): Whether to draw overlays. Defaults to True.
         boxes (dict): Optional precomputed per-class bounding boxes keyed by
-            class name, computed from the thresholded probability maps when None. Defaults to None.
+            class name, computed from the thresholded decoder maps when None. Defaults to None.
     """
     ax.imshow(bscan, cmap="gray", vmin=0, vmax=1)
     if not overlay:
@@ -86,7 +89,13 @@ def main():
     ap = argparse.ArgumentParser(description="Render the bundle's localization output overlays for one volume.")
     ap.add_argument("--vol", required=True, help="input .vol used for inference")
     ap.add_argument(
-        "--tiff", default=None, help="ensemble seg TIFF (default: <bundle-root>/eval/<variant>/<vol-stem>_seg.tiff)"
+        "--bundle_root",
+        default=BUNDLE_ROOT,
+        help="bundle directory used to resolve default eval/ TIFF and visualization paths "
+        "(default: the bundle directory containing this script)",
+    )
+    ap.add_argument(
+        "--tiff", default=None, help="ensemble seg TIFF (default: <bundle_root>/eval/<variant>/<vol-stem>_seg.tiff)"
     )
     ap.add_argument(
         "--variant",
@@ -97,7 +106,7 @@ def main():
     ap.add_argument(
         "--out",
         default=None,
-        help="base output directory (default: <bundle-root>/visualizations); overlays land in "
+        help="base output directory (default: <bundle_root>/visualizations); overlays land in "
         "<out>/<vol-stem>/<mode>/, the profile in <out>/<vol-stem>/",
     )
     ap.add_argument(
@@ -111,50 +120,59 @@ def main():
     ap.add_argument(
         "--threshold-nga",
         type=float,
-        default=DISPLAY_CUTOFFS["nga"],
-        help="display cutoff for nGA overlays (default: 0.222)",
+        default=None,
+        help="display cutoff for nGA overlays (default follows --variant: 0.222 for model_250, 0.219 for model_125)",
     )
     ap.add_argument(
         "--threshold-lht",
         type=float,
-        default=DISPLAY_CUTOFFS["lht"],
-        help="display cutoff for LHT overlays (default: 0.217)",
+        default=None,
+        help="display cutoff for LHyperT overlays (default follows --variant: 0.217 for model_250, 0.209 for model_125)",
     )
-    ap.add_argument("--heatmap", action="store_true", help="render probability heatmaps instead of bounding boxes")
+    ap.add_argument("--heatmap", action="store_true", help="render score heatmaps instead of bounding boxes")
     ap.add_argument("--no-bbox", action="store_true", help="hide the bounding boxes in bbox mode")
     ap.add_argument("--grid", action="store_true", help="also render one multi-panel overview figure")
     ap.add_argument("--slices", type=int, default=4, help="panels in the overview figure (default 4)")
     args = ap.parse_args()
 
+    bundle_root = os.path.abspath(args.bundle_root)
     if __package__ in (None, ""):
         import sys
 
-        if BUNDLE_ROOT not in sys.path:
-            sys.path.insert(0, BUNDLE_ROOT)
+        if bundle_root not in sys.path:
+            sys.path.insert(0, bundle_root)
     from scripts import nga_preprocess
 
     stem = os.path.splitext(os.path.basename(args.vol))[0]
-    tiff = args.tiff or os.path.join(BUNDLE_ROOT, "eval", args.variant, f"{stem}_seg.tiff")
+    if args.tiff:
+        tiff = args.tiff if os.path.isabs(args.tiff) else os.path.join(bundle_root, args.tiff)
+    else:
+        tiff = os.path.join(bundle_root, "eval", args.variant, f"{stem}_seg.tiff")
     probs = tifffile.imread(tiff).astype(np.float32) / 255.0  # (2, D, H, W)
     assert probs.shape[0] == 2, f"expected 2 channels [nga, lht], got {probs.shape}"
-    thresholds = (args.threshold_nga, args.threshold_lht)
+    cutoffs = VARIANT_CUTOFFS[args.variant]
+    threshold_nga = cutoffs["nga"] if args.threshold_nga is None else args.threshold_nga
+    threshold_lht = cutoffs["lht"] if args.threshold_lht is None else args.threshold_lht
+    thresholds = (threshold_nga, threshold_lht)
     masks = [probs[c] > thresholds[c] for c in range(2)]
     preprocess = args.preprocess or ("trilinear" if args.variant == "model_125" else "bilinear")
+    vol_file = nga_preprocess.VolFile(args.vol)
+    volume = vol_file.oct
     if preprocess == "trilinear":
         bscans = nga_preprocess.preprocess_vol_trilinear(
-            args.vol, nga_preprocess.NUM_FRAMES, nga_preprocess.INPUT_SIZE
+            args.vol, nga_preprocess.NUM_FRAMES, nga_preprocess.INPUT_SIZE, volume=volume
         )[0].numpy()
     else:
-        bscans = nga_preprocess.preprocess_vol(args.vol)[0].numpy()  # (48, H, W) in [0, 1]
+        bscans = nga_preprocess.preprocess_vol(args.vol, volume=volume)[0].numpy()  # (48, H, W) in [0, 1]
 
-    header = nga_preprocess.VolFile(args.vol).file_header
+    header = vol_file.file_header
     um_per_px = header["scaleX"] * 1000.0 * header["octSizeX"] / bscans.shape[-1]
     args.um_per_px = um_per_px
 
     meets = masks[0].reshape(masks[0].shape[0], -1).any(axis=1) | masks[1].reshape(masks[1].shape[0], -1).any(axis=1)
     qualifying = np.where(meets)[0]
 
-    out_dir = args.out or os.path.join(BUNDLE_ROOT, "visualizations")
+    out_dir = args.out or os.path.join(bundle_root, "visualizations")
     vol_dir = os.path.join(out_dir, stem)
     mode_dir = os.path.join(vol_dir, "heatmap" if args.heatmap else "bbox")
     os.makedirs(mode_dir, exist_ok=True)

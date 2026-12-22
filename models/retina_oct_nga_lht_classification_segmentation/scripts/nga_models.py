@@ -28,13 +28,13 @@ class ViT3DSegmentation(nn.Module):
 
         Returns:
             tuple: (classification logits, class-token embedding,
-                segmentation logits at volume resolution).
+                segmentation decoder outputs at volume resolution).
         """
         vol_size = (x.shape[2], x.shape[3], x.shape[4])
         cls_logits, patch_embeddings = self.encoder(x)
         cls_embeddings = patch_embeddings[:, 0]
-        segmentation_output = self.decoder(patch_embeddings[:, 1:], vol_size)
-        return cls_logits, cls_embeddings, segmentation_output
+        seg_maps = self.decoder(patch_embeddings[:, 1:], vol_size)
+        return cls_logits, cls_embeddings, seg_maps
 
 
 class DecoderLinear3D(nn.Module):
@@ -62,7 +62,7 @@ class DecoderLinear3D(nn.Module):
                 nn.init.constant_(module.bias, 0)
 
     def forward(self, x: torch.Tensor, vol_size: Tuple[int, int, int]) -> torch.Tensor:
-        """Map patch embeddings to full-volume segmentation logits.
+        """Map patch embeddings to full-volume segmentation decoder outputs.
 
         Args:
             x (torch.Tensor): Patch embeddings of shape
@@ -70,7 +70,7 @@ class DecoderLinear3D(nn.Module):
             vol_size (tuple): Target volume size (D, H, W).
 
         Returns:
-            torch.Tensor: Per-class logits of shape (B, n_cls, D, H, W).
+            torch.Tensor: Per-class decoder outputs of shape (B, n_cls, D, H, W).
         """
         d, h, w = vol_size
         grid_size = d // self.t_patch_size, h // self.patch_size, w // self.patch_size
@@ -83,16 +83,11 @@ class DecoderLinear3D(nn.Module):
 
 
 def build_model():
-    """Bundle entry point: encoder/decoder configs from config_multitask with
-    the inference overrides num_frames=48 and n_cls=2; flash-named checkpoint
-    keys are remapped at load time (see load_weights)."""
+    """Bundle entry point: encoder/decoder inference configs from config_multitask;
+    flash-named checkpoint keys are remapped at load time (see load_weights)."""
     from .config_multitask import decoder_config, encoder_config
 
-    enc = dict(encoder_config)
-    dec = dict(decoder_config)
-    enc["num_frames"] = 48
-    dec["n_cls"] = 2
-    return ViT3DSegmentation(encoder_config=enc, decoder_config=dec)
+    return ViT3DSegmentation(encoder_config=dict(encoder_config), decoder_config=dict(decoder_config))
 
 
 def ensure_fold_weights(models_dir):
