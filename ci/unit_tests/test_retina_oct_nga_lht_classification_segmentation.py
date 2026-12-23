@@ -590,6 +590,28 @@ class TestNGALHyperTClassificationBundle(unittest.TestCase):
                 nga_models.ensure_fold_weights(variant_dir)
             self.assertIn("large_files.yml", str(ctx.exception))
 
+    def test_check_input_path(self):
+        """The run's initialize step rejects a missing input before loading weights."""
+        parser = ConfigParser()
+        parser.read_config(os.path.join(BUNDLE_ROOT, "configs", "inference.json"))
+        self.assertIn("check_input_path(@input_vol_path)", parser.get("initialize")[0])
+        with self.assertRaisesRegex(ValueError, "--input_vol_path"):
+            nga_preprocess.check_input_path("")
+        with self.assertRaises(FileNotFoundError):
+            nga_preprocess.check_input_path("missing.vol")
+        nga_preprocess.check_input_path(__file__)
+
+    def test_build_fold_models_uses_given_network(self):
+        """The folds are built from the configured network and hold their own weights."""
+        with tempfile.TemporaryDirectory() as tmp:
+            for i in range(FOLD_COUNT):
+                torch.save({"weight": torch.full((1, 2), float(i)), "bias": torch.zeros(1)}, f"{tmp}/fold{i}.pth")
+            network = torch.nn.Linear(2, 1).train()
+            models = nga_models.build_fold_models(tmp, network)
+        self.assertIs(models[0], network)
+        self.assertEqual([m.weight[0, 0].item() for m in models], [0.0, 1.0, 2.0, 3.0, 4.0])
+        self.assertFalse(any(m.training for m in models))
+
     def test_select_slices_branches(self):
         """The depth handling: D==num_frames+1 drops the last slice;
         D>num_frames subsamples with linspace indices; D<num_frames pads by
@@ -756,6 +778,7 @@ class TestNGALHyperTClassificationBundle(unittest.TestCase):
             models_cfg = parser.get("models")
             self.assertEqual(models_cfg["_target_"], "scripts.nga_models.build_fold_models_on_device")
             self.assertIn(sub, models_cfg["models_dir"])
+            self.assertEqual(models_cfg["network"], "@network_def")
             self.assertEqual(parser.get("inferer")["_target_"], "scripts.ensemble.FoldEnsemble")
             self.assertEqual(parser.get("display_cutoffs"), cutoffs)
             self.assertIn(sub, parser.get("output_dir"))

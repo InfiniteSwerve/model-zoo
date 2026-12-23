@@ -1,9 +1,12 @@
-from typing import Tuple
+import copy
+import os
 
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from .config_multitask import decoder_config, encoder_config
+from .load_weights import load_finetuned
 from .vit_encoder import VisionTransformer
 
 
@@ -61,7 +64,7 @@ class DecoderLinear3D(nn.Module):
             if module.bias is not None:
                 nn.init.constant_(module.bias, 0)
 
-    def forward(self, x: torch.Tensor, vol_size: Tuple[int, int, int]) -> torch.Tensor:
+    def forward(self, x: torch.Tensor, vol_size: tuple[int, int, int]) -> torch.Tensor:
         """Map patch embeddings to full-volume segmentation decoder outputs.
 
         Args:
@@ -85,8 +88,6 @@ class DecoderLinear3D(nn.Module):
 def build_model():
     """Bundle entry point: encoder/decoder inference configs from config_multitask;
     flash-named checkpoint keys are remapped at load time (see load_weights)."""
-    from .config_multitask import decoder_config, encoder_config
-
     return ViT3DSegmentation(encoder_config=dict(encoder_config), decoder_config=dict(decoder_config))
 
 
@@ -102,8 +103,6 @@ def ensure_fold_weights(models_dir):
     Returns:
         str: models_dir, once all five fold checkpoints are present.
     """
-    import os
-
     missing = [f"fold{i}.pth" for i in range(5) if not os.path.exists(os.path.join(models_dir, f"fold{i}.pth"))]
     if missing:
         raise FileNotFoundError(
@@ -113,52 +112,37 @@ def ensure_fold_weights(models_dir):
     return models_dir
 
 
-def build_fold_models(models_dir):
-    """Load the bundle's 5 fold checkpoints (models/fold{0..4}.pth).
+def build_fold_models(models_dir, network=None):
+    """Load the bundle's 5 fold checkpoints (<models_dir>/fold{0..4}.pth).
 
     Args:
         models_dir (str): Directory holding the fold checkpoints.
+        network (torch.nn.Module): Network to load the folds into; it becomes
+            fold 0 and is copied for the others. Defaults to ``build_model()``.
 
     Returns:
-        list: Five eval-mode ViT3DSegmentation models, one per fold, ready for
+        list: Five eval-mode models, one per fold, ready for
             ensemble.FoldEnsemble.
     """
-    import os
-
     ensure_fold_weights(models_dir)
-    out = []
-    for i in range(5):
-        m = build_model()
-        ckpt = os.path.join(models_dir, f"fold{i}.pth")
-        model, _ck, _msg = load_finetuned_shim(m, ckpt)
+    if network is None:
+        network = build_model()
+    models = [network] + [copy.deepcopy(network) for _ in range(4)]
+    for i, model in enumerate(models):
+        load_finetuned(model, os.path.join(models_dir, f"fold{i}.pth"))
         model.eval()
-        out.append(model)
-    return out
+    return models
 
 
-def load_finetuned_shim(model, ckpt_path):
-    """Load a checkpoint into a bundle model via load_weights.load_finetuned.
-
-    Args:
-        model (torch.nn.Module): Model instance matching the bundle architecture.
-        ckpt_path (str): Path to the checkpoint (.pth).
-
-    Returns:
-        tuple: (model, checkpoint dict, load_state_dict message).
-    """
-    from .load_weights import load_finetuned
-
-    return load_finetuned(model, ckpt_path)
-
-
-def build_fold_models_on_device(models_dir, device):
+def build_fold_models_on_device(models_dir, device, network=None):
     """build_fold_models + move every fold to `device`.
 
     Args:
         models_dir (str): Directory holding the fold checkpoints.
         device (str or torch.device): Device the models are moved to.
+        network (torch.nn.Module): See ``build_fold_models``.
 
     Returns:
         list: Five models on `device`.
     """
-    return [m.to(device) for m in build_fold_models(models_dir)]
+    return [m.to(device) for m in build_fold_models(models_dir, network)]

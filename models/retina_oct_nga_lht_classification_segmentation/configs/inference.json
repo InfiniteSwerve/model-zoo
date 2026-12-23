@@ -15,7 +15,8 @@
     "models": {
         "_target_": "scripts.nga_models.build_fold_models_on_device",
         "models_dir": "$@ckpt_dir + '/model_250'",
-        "device": "@device"
+        "device": "@device",
+        "network": "@network_def"
     },
     "preprocessing": {
         "_target_": "scripts.nga_preprocess.preprocess_vol",
@@ -34,6 +35,9 @@
         "nga": 0.222,
         "lht": 0.217
     },
+    "initialize": [
+        "$scripts.nga_preprocess.check_input_path(@input_vol_path)"
+    ],
     "run": [
         "$scripts.save_outputs.run_inference_and_save(@inferer(@input_tensor), @output_dir, @input_vol_path, @display_cutoffs)"
     ],

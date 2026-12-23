@@ -10,6 +10,8 @@
 5. spatial F.interpolate to (input_size, input_size), bilinear
 """
 
+import os
+
 import torch
 import torch.nn.functional as F
 
@@ -17,6 +19,18 @@ from .OCTtoNumpy import VolFile
 
 NUM_FRAMES = 48
 INPUT_SIZE = 256
+
+
+def check_input_path(path: str) -> None:
+    """Fail before the fold checkpoints are loaded when the input volume is missing.
+
+    Args:
+        path (str): The config's ``input_vol_path``.
+    """
+    if not path:
+        raise ValueError("no input volume given: pass --input_vol_path /path/to/volume.vol")
+    if not os.path.isfile(path):
+        raise FileNotFoundError(f"input volume not found: {path}")
 
 
 def load_volume(path: str) -> torch.Tensor:
