@@ -66,7 +66,10 @@ localization metrics were computed with the shipped refit segmentation heads; th
 report localization AUC.
 
 #### **Preprocessing**
-Per-volume min-max normalization to [0, 1]. model_250: depth handled to 48 B-scans (the final
+The bundle's `.vol` reader (`scripts/OCTtoNumpy.py`) first zeroes out-of-bounds pixels, applies
+`log(10000 * x + 1)`, and scales each B-scan by its own maximum to 8 bits. Volumes from any other
+reader need the same steps to match the training input. The volume is then min-max normalized to
+[0, 1] as a whole. model_250: depth handled to 48 B-scans (the final
 slice is dropped for 49-slice volumes, volumes with more slices are subsampled at evenly spaced
 indices, volumes with fewer slices are padded by repeating the final B-scan), then each B-scan is
 bilinearly resized to 256 x 256. model_125: the whole volume is resized with monai trilinear
@@ -86,7 +89,15 @@ the full dependency list). The model_250 fold checkpoints are downloaded per `la
 `models/model_250/` (model-zoo CI and the released bundle provide them alongside the code); no
 runtime download is performed. The model_125 checkpoints are hosted separately on the Hugging Face
 repository and must be downloaded into `models/model_125/` to run the model_125 override fragment
-(`configs/model_125.json`).
+(`configs/model_125.json`). Their SHA-256 checksums are:
+
+```
+bd1e1cf93612cbdb33f4c484ad9afd9126f2b59449d341b1ed3c01b6624cc7d5  fold0.pth
+18a1f30deffc19db8f14363e6a68eb55696b2d697da84dc68e7ac7d01e0a42f8  fold1.pth
+60dd2e3e795965841a16e2c92dd712bbfc73c2e11312c6803e6047ca9f0394ce  fold2.pth
+e39e94fbff862501bbf2e4195fcbdce587f63152fc2fc8840ed19ce7dec9397f  fold3.pth
+34e3b0812e310c272cf343e83908950af51ef1d75027b0dc8e507c013f27e349  fold4.pth
+```
 
 TorchScript/TensorRT bundle export is not configured because the bundle provides per-fold
 checkpoints rather than a single `models/model.pt`.
@@ -174,6 +185,11 @@ not for clinical use. Trained on a single private cohort imaged on one device (S
 HRA+OCT); generalization to other devices is not established. The segmentation maps localize
 lesions but overestimate horizontal extent relative to the bounding-box annotations, and the
 display cutoffs were derived on internal validation data only.
+
+## **License**
+The bundle code is Apache-2.0 (`LICENSE`), with portions derived from OCTCube-M under BSD-2-Clause.
+The model weights are finetuned from OCTCube-M and are distributed under BSD-2-Clause
+(`docs/OCTCubeM_LICENSE`). The training and test data are not distributed.
 
 ## **Citation Info**
 ```
