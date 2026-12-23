@@ -42,10 +42,10 @@ from unittest import mock
 
 os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
 
-import numpy as np  # noqa: E402
-import tifffile  # noqa: E402
-import torch  # noqa: E402  (must follow the CUBLAS_WORKSPACE_CONFIG default)
-from monai.bundle import ConfigParser  # noqa: E402
+import numpy as np
+import tifffile
+import torch
+from monai.bundle import ConfigParser
 
 BUNDLE_ROOT = os.environ.get(
     "BUNDLE_ROOT",

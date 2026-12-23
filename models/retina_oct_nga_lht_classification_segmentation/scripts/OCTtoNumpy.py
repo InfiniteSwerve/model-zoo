@@ -126,7 +126,7 @@ class VolFile:
                     for x in range(wf["segmentations"].shape[2]):
                         a[int(wf["segmentations"][li, i, x]), x, li] = 255
 
-            Image.fromarray(a).save("%s_%03d.png" % (filepre, i))
+            Image.fromarray(a).save(f"{filepre}_{i:03d}.png")
 
     def __parse_vol_file(self, fn, parse_seg=False):
         wholefile = OrderedDict()
@@ -212,7 +212,7 @@ class VolFile:
                     u[u == v] = 0.0
                     if segmentations is None:
                         segmentations = []
-                        for j in range(bscan_head["numSeg"]):
+                        for _ in range(bscan_head["numSeg"]):
                             segmentations.append([])
 
                     for j in range(bscan_head["numSeg"]):
@@ -301,5 +301,5 @@ class VolFile:
             ri = 0
             for r in grid:
                 r = [ri] + r
-                fout.write("%s\n" % "\t".join(map(str, r)))
+                fout.write("\t".join(map(str, r)) + "\n")
                 ri += 1

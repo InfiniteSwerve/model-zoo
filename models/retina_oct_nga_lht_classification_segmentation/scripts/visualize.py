@@ -6,10 +6,10 @@ import os
 import matplotlib
 
 matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
-import numpy as np  # noqa: E402
-import tifffile  # noqa: E402
-from scipy import ndimage  # noqa: E402
+import matplotlib.pyplot as plt
+import numpy as np
+import tifffile
+from scipy import ndimage
 
 VARIANT_CONFIGS = {"model_250": "inference.json", "model_125": "model_125.json"}
 CLASS_NAMES = ("nga", "lht")
