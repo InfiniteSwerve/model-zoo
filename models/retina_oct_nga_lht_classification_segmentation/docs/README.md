@@ -120,19 +120,21 @@ the display cutoff (no GPU, no weights, no annotations required):
 
 ```bash
 python scripts/visualize.py --vol /path/to/volume.vol [--variant model_125] \
-    [--bundle_root /path/to/bundle] [--tiff eval/model_250/<volume>_seg.tiff]
+    [--bundle_root /path/to/bundle] [--tiff /path/to/<volume>_seg.tiff]
 ```
 
 `--bundle_root` defaults to the script's bundle directory and is used to resolve the default seg
 TIFF (`<bundle_root>/eval/<variant>/<volume>_seg.tiff`) and default output
 (`<bundle_root>/visualizations/`), so the script works from any working directory. `--variant`
-selects the inference variant's `eval/` directory; `--tiff` / `--out` override the paths. The
+selects the inference variant's `eval/` directory; `--tiff` / `--out` override the paths (relative
+paths are taken from the current directory). The
 displayed B-scans must come from the same preprocessing used at inference: `--preprocess` follows
 `--variant` by default (bilinear for model_250, trilinear for model_125, the latter requires
 `monai`); override it with `--preprocess bilinear` or `--preprocess trilinear` when pointing at
 custom outputs. `--threshold-nga` / `--threshold-lht` likewise default to the variant's configured
 display cutoffs and can be overridden. It writes `visualizations/<volume>/`:
-- `<mode>/bscan_<index>.png` for each qualifying B-scan, where `<mode>` is `bbox` for the default
+- `<mode>/bscan_<source>_slice_<model>.png` for each qualifying slice, where `<source>` is the
+  0-based B-scan index in the input volume, `<model>` is the slice (TIFF page) index, and `<mode>` is `bbox` for the default
   rendering or `heatmap` with `--heatmap`: the B-scan on the left, the localization on the
   right -- nGA in green, LHyperT in red -- as bounding boxes generated from the thresholded decoder
   maps (largest connected component at the display cutoff), or score heatmaps in heatmap mode.
@@ -140,10 +142,17 @@ display cutoffs and can be overridden. It writes `visualizations/<volume>/`:
   other; `--grid` additionally writes `<mode>/grid.png`, a multi-panel overview in the current
   mode's style.
 - `localization.csv`: the bounding boxes behind the overlays -- one row per class with a detected
-  region on a qualifying B-scan, with pixel coordinates, the lateral width in um (computed from the
-  scan scale recorded in the .vol header), and the class's max decoder score on that B-scan.
+  region on a qualifying slice, with `source_bscan` and `model_slice` indices (0-based), pixel
+  coordinates, `approx_width_um` (from the scan scale in the .vol header), and `max_score`, the
+  class's max decoder score on that slice. The width is approximate: one decoder token covers 1/16
+  of the scan width, and the box also grows with the score, so do not use it as a lesion measurement.
 - `profile.png`: the per-B-scan segmentation score for both classes with their cutoffs -- the
   B-scans above a cutoff are the ones that get an overlay.
+
+The 48 model slices are the source B-scans only for 48- and 49-slice volumes with model_250. For
+other depths, model_250 slices map exactly to `source_bscan`, and padding slices are not reported.
+model_125 resamples the depth axis, so its slices blend neighboring B-scans: `source_bscan` is then
+the nearest one and `interpolated` is `True`.
 
 Requires `matplotlib` and `scipy`.
 

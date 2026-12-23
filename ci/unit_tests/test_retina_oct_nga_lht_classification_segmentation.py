@@ -32,6 +32,8 @@ they are skipped with a message when CUDA is unavailable.  Set ``BUNDLE_ROOT``
 to test a bundle checked out outside the default zoo repo layout.
 """
 
+import csv
+import json
 import os
 import sys
 import tempfile
@@ -40,6 +42,8 @@ from unittest import mock
 
 os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
 
+import numpy as np  # noqa: E402
+import tifffile  # noqa: E402
 import torch  # noqa: E402  (must follow the CUBLAS_WORKSPACE_CONFIG default)
 from monai.bundle import ConfigParser  # noqa: E402
 
@@ -55,6 +59,7 @@ if BUNDLE_ROOT not in sys.path:
 
 import scripts.nga_models as nga_models  # noqa: E402
 import scripts.nga_preprocess as nga_preprocess  # noqa: E402
+import scripts.visualize as visualize  # noqa: E402
 from scripts.ensemble import FoldEnsemble  # noqa: E402
 from scripts.load_weights import remap_flash_to_nonflash  # noqa: E402
 from scripts.save_outputs import run_inference_and_save  # noqa: E402
@@ -606,6 +611,83 @@ class TestNGALHyperTClassificationBundle(unittest.TestCase):
         self.assertTrue(torch.equal(out30[:, :30], x30))
         self.assertTrue(torch.equal(out30[:, 30:], x30[:, -1:].expand(1, 18, 2, 2)))
 
+    def test_source_bscans(self):
+        """Model slices map back to source B-scans: exactly for the model_250
+        slice handling, to the nearest one for the model_125 resize."""
+        for depth in (25, 48, 49, 50, 97):
+            volume = torch.arange(depth, dtype=torch.float32).reshape(1, depth, 1, 1)
+            source, interpolated, padded = nga_preprocess.source_bscans(depth)
+            self.assertTrue(torch.equal(nga_preprocess.select_slices(volume).flatten().long(), source))
+            self.assertFalse(interpolated.any())
+            self.assertEqual(int(padded.sum()), max(48 - depth, 0))
+
+            # On a depth ramp the resize returns each slice's fractional position.
+            ramp = volume.expand(1, depth, 4, 4)[0]
+            position = nga_preprocess.preprocess_vol_trilinear("unused.vol", 48, 4, volume=ramp)[0, :, 0, 0]
+            position = torch.as_tensor(position) * (depth - 1)
+            source, interpolated, padded = nga_preprocess.source_bscans(depth, mode="trilinear")
+            self.assertLessEqual(float((position - source).abs().max()), 0.5 + 1e-3)
+            self.assertEqual(bool(interpolated.any()), depth != 48)
+            self.assertFalse(padded.any())
+
+    def _visualize(self, depth, hits, *extra):
+        """Run visualize.main on a stub volume with nGA blobs on the model
+        slices in ``hits``; returns (CSV rows, PNG names, grid panel labels)."""
+        vol = mock.Mock()
+        vol.oct = np.random.default_rng(0).integers(0, 255, (depth, 64, 64), dtype=np.uint8)
+        vol.file_header = {"scaleX": 0.0116, "octSizeX": 512}
+        seg = np.zeros((2, 48, 256, 256), dtype=np.uint8)
+        seg[0, hits, 100:120, 100:116] = 200
+        labels = []
+        real_subplots = visualize.plt.subplots
+
+        def spy(*args, **kwargs):
+            fig, axes = real_subplots(*args, **kwargs)
+            labels.append(axes)
+            return fig, axes
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tiff = os.path.join(tmp, "v_seg.tiff")
+            tifffile.imwrite(tiff, seg, metadata={"axes": "CZYX"})
+            argv = ["--vol", "v.vol", "--tiff", os.path.relpath(tiff), "--out", tmp, "--grid", *extra]
+            with (
+                mock.patch.object(nga_preprocess, "VolFile", return_value=vol),
+                mock.patch.object(visualize.plt, "subplots", side_effect=spy),
+            ):
+                visualize.main(argv)
+            with open(os.path.join(tmp, "v", "localization.csv")) as f:
+                rows = list(csv.DictReader(f))
+            pngs = sorted(p for p in os.listdir(os.path.join(tmp, "v", "bbox")) if p != "grid.png")
+        return rows, pngs, [ax.get_xlabel() for ax in np.atleast_1d(labels[-1])]
+
+    def test_visualize_reports_source_bscans(self):
+        """The CSV and PNG names carry source B-scan numbers, and slices that
+        only exist as padding are not reported."""
+        rows, pngs, _ = self._visualize(97, [40])
+        self.assertEqual(
+            [(r["source_bscan"], r["interpolated"], r["model_slice"]) for r in rows], [("81", "False", "40")]
+        )
+        self.assertEqual(pngs, ["bscan_081_slice_40.png"])
+        rows, _, _ = self._visualize(25, [24, 30, 47])
+        self.assertEqual([r["source_bscan"] for r in rows], ["24"])
+        rows, _, _ = self._visualize(97, [40], "--variant", "model_125")
+        self.assertEqual([(r["source_bscan"], r["interpolated"]) for r in rows], [("81", "True")])
+
+    def test_visualize_grid_shows_only_detections(self):
+        """Grid panels come from the qualifying slices, also when these are sparse."""
+        _, _, panels = self._visualize(49, [2, 3, 40, 41])
+        self.assertEqual(panels, ["B-scan 2", "B-scan 3", "B-scan 40", "B-scan 41"])
+        _, pngs, _ = self._visualize(49, [])
+        self.assertEqual(pngs, [])
+
+    def test_display_cutoffs_consistent(self):
+        """The visualizer's cutoffs and the metadata operating points match the configs."""
+        with open(os.path.join(BUNDLE_ROOT, "configs", "metadata.json")) as f:
+            documented = json.load(f)["operating_points"]["segmentation"]
+        for variant in ("model_250", "model_125"):
+            cutoffs = visualize.load_display_cutoffs(BUNDLE_ROOT, variant)
+            self.assertEqual({"nGA": cutoffs["nga"], "LHyperT": cutoffs["lht"]}, documented[variant])
+
     def test_normalize_minmax_constant(self):
         """A constant volume normalizes to zeros instead of dividing by zero."""
         out = nga_preprocess.normalize_minmax(torch.full((2, 2), 7.0))
@@ -626,9 +708,6 @@ class TestNGALHyperTClassificationBundle(unittest.TestCase):
         has no majority, and prints the config-provided display cutoffs."""
         import contextlib
         import io
-        import json
-
-        import tifffile
 
         seg = torch.full((1, 2, 2, 4, 4), 0.25)
         seg[0, 0, 0, 0, 0] = -0.5
@@ -636,12 +715,7 @@ class TestNGALHyperTClassificationBundle(unittest.TestCase):
         ensemble_out = {
             "has_positive": True,
             "shape": (2, 4, 4),
-            "nga": {
-                "cls_probs": [0.9] * 5,
-                "votes": [True] * 5,
-                "majority_yes": True,
-                "ensemble_seg": seg[0, 0],
-            },
+            "nga": {"cls_probs": [0.9] * 5, "votes": [True] * 5, "majority_yes": True, "ensemble_seg": seg[0, 0]},
             "lht": {"cls_probs": [0.1] * 5, "votes": [False] * 5, "majority_yes": False, "ensemble_seg": None},
         }
 
