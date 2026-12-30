@@ -1,5 +1,5 @@
 {
-    "_desc_": "MONAI bundle inference config. Classification: sigmoid per class on the 2 encoder-head logits (independent binary, NOT softmax); ensemble decision = majority vote (>=3/5 folds, threshold 0.5). Segmentation: per-class maps from the linear decoder; each distributed fold checkpoint already carries its fitted per-fold seg head in decoder.head.*; ensemble seg = mean of yes-voters' decoder outputs, clipped to [0,1], and a class below majority produces an all-zero map; display cutoffs are 0.222 (nGA) and 0.217 (LHyperT).",
+    "_desc_": "MONAI bundle inference config. Classification: sigmoid per class on the 2 encoder-head logits (independent binary, NOT softmax); ensemble decision = majority vote (>=3/5 folds, threshold 0.5). Segmentation: per-class logits from the trained linear decoder (each distributed fold checkpoint carries its trained per-fold seg head in decoder.head.*); each fold's decoder logits are passed through sigmoid, and the ensemble seg map is the mean of the yes-voting folds' probability maps (a class below majority produces an all-zero map); display cutoffs are 0.86 (nGA) and 0.69 (LHyperT).",
     "imports": [
         "$import os",
         "$import scripts",
@@ -29,11 +29,11 @@
     "inferer": {
         "_target_": "scripts.ensemble.FoldEnsemble",
         "models": "@models",
-        "_desc_": "callable inferer; returns per-fold probs, votes, majority, yes-voter-averaged seg maps"
+        "_desc_": "callable inferer; returns per-fold probs, votes, majority, yes-voter-averaged sigmoid seg probability maps"
     },
     "display_cutoffs": {
-        "nga": 0.222,
-        "lht": 0.217
+        "nga": 0.86,
+        "lht": 0.69
     },
     "initialize": [
         "$scripts.nga_preprocess.check_input_path(@input_vol_path)"

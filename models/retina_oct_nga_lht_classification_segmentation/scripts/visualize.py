@@ -62,13 +62,13 @@ def render_slice(ax, bscan, class_probs, thresholds, args, overlay=True, boxes=N
     Args:
         ax (matplotlib.axes.Axes): Target axes.
         bscan (np.ndarray): Preprocessed B-scan image of shape (H, W) in [0, 1].
-        class_probs (tuple): Per-class decoder maps (nga, lht), each (H, W).
+        class_probs (tuple): Per-class probability maps (nga, lht), each (H, W).
         thresholds (tuple): Per-class display thresholds (nga, lht).
         args (argparse.Namespace): Parsed CLI options (uses the heatmap and
             no_bbox flags).
         overlay (bool): Whether to draw overlays. Defaults to True.
         boxes (dict): Optional precomputed per-class bounding boxes keyed by
-            class name, computed from the thresholded decoder maps when None. Defaults to None.
+            class name, computed from the thresholded probability maps when None. Defaults to None.
     """
     ax.imshow(bscan, cmap="gray", vmin=0, vmax=1)
     if not overlay:

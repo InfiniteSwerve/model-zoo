@@ -14,12 +14,9 @@ framework: a linear classification head on the encoder's class token emits two i
 logits (sigmoid per class, not softmax), and a linear segmentation decoder over the encoder's patch
 tokens produces per-class maps that are trilinearly upsampled to the volume resolution.
 
-During finetuning the decoder head was random-initialized and received no optimizer updates (the
-segmentation loss acted as an auxiliary training signal on the shared encoder through the
-weight-fixed head). The shipped checkpoints carry per-fold segmentation heads that were **refit
-after training** by deterministic ridge least squares against each fold's frozen encoder tokens,
-then merged into `decoder.head.*`. The decoder in the released checkpoints is therefore not the
-training-time head.
+The shipped checkpoints carry per-fold segmentation heads (`decoder.head.*`) that were trained
+after encoder finetuning by gradient descent (AdamW, cosine schedule) on the frozen encoder's
+patch tokens against the per-slice lesion annotations (supervised slices only).
 
 Two checkpoint variants were developed, trained identically except for the hypertransmission
 label definition used by the auxiliary segmentation task and the volume preprocessing at training
@@ -39,9 +36,8 @@ and inference:
 
 Both variants are 5-fold cross-validation ensembles: the classification decision is a majority
 vote (>=3/5 folds, sigmoid threshold 0.5), and for a class with a majority yes vote the
-segmentation output averages the raw decoder outputs of the folds that voted positive, clipped to
-[0, 1] (classes below majority produce an all-zero map). The decoder outputs are least-squares
-occupancy estimates already on a 0-1 scale; no sigmoid is applied to them.
+segmentation output averages the per-fold sigmoid probability maps of the folds that voted
+positive (classes below majority produce an all-zero map).
 
 ## **Data**
 The training dataset was the NascentGA dataset: patient-derived Heidelberg Spectralis OCT
@@ -62,7 +58,7 @@ The classification and localization metrics reported below are out-of-fold metri
 NascentGA training dataset: each volume is scored by the single fold that did not train on it,
 and the per-fold predictions are pooled (n=719). They therefore characterize the cross-validated
 single-fold models; test-set results on the held-out LEAD cohort are reported in the paper. The
-localization metrics were computed with the shipped refit segmentation heads; the paper does not
+localization metrics were computed with the shipped segmentation heads; the paper does not
 report localization AUC.
 
 #### **Preprocessing**
@@ -81,7 +77,7 @@ Classification (out-of-fold pooled predictions, n=719 volumes; model_250): nGA A
 (AUPRC 0.958); LHyperT AUC 0.948 (AUPRC 0.926).
 
 Localization (per-slice AUC against GT-positive B-scans, mean over folds, same out-of-fold
-protocol): model_250 nGA 0.980 / LHyperT 0.967; model_125 nGA 0.975 / LHyperT 0.964.
+protocol): model_250 nGA 0.977 / LHyperT 0.963; model_125 nGA 0.974 / LHyperT 0.959.
 
 ## INSTALL
 Tested with python 3.10+, torch 2.9.0, monai 1.5.1 and timm 1.0.20 (see `configs/metadata.json` for
@@ -92,11 +88,11 @@ repository and must be downloaded into `models/model_125/` to run the model_125 
 (`configs/model_125.json`). Their SHA-256 checksums are:
 
 ```
-bd1e1cf93612cbdb33f4c484ad9afd9126f2b59449d341b1ed3c01b6624cc7d5  fold0.pth
-18a1f30deffc19db8f14363e6a68eb55696b2d697da84dc68e7ac7d01e0a42f8  fold1.pth
-60dd2e3e795965841a16e2c92dd712bbfc73c2e11312c6803e6047ca9f0394ce  fold2.pth
-e39e94fbff862501bbf2e4195fcbdce587f63152fc2fc8840ed19ce7dec9397f  fold3.pth
-34e3b0812e310c272cf343e83908950af51ef1d75027b0dc8e507c013f27e349  fold4.pth
+7544ce4e1cbe9490ec068c0dff4fcd02342f3c4eb8cbee198582ccd3cfc400af  fold0.pth
+51e26365eb1c8b65ffa71c478c83e171364591ca540cd997fbd7e40d7347ea89  fold1.pth
+be42e54da1751d973f36285fbf9094582fd5cfbf5d3ab9193ced25175912ecb2  fold2.pth
+cd42d8eb7d8431b259be9654aa63788b5731dbe32084c7a677f99b82654bf97e  fold3.pth
+67238f3b66169dc8cb7ed078c928870e6729af209594b96a080afffe54ce71f1  fold4.pth
 ```
 
 TorchScript/TensorRT bundle export is not configured because the bundle provides per-fold
@@ -121,13 +117,14 @@ two variants never overwrite each other's outputs. The run writes two things:
   decision rule is a majority vote: at least 3 of the 5 folds voting positive at threshold 0.5.
 - **Localization maps**: a multi-page TIFF at `eval/<variant>/<volume>_seg.tiff` with two channels
   (`nga`, `lht`) of one page per B-scan -- 96 TIFF pages in total (2 x 48 pages of 256 x 256) --
-  holding the ensemble decoder maps (clipped raw outputs, not sigmoid probabilities) as uint8.
-  Binarize at the display cutoffs (model_250: 0.222 nGA / 0.217 LHyperT; model_125: 0.219 nGA /
-  0.209 LHyperT); values below the cutoff are display-level noise, not absences.
+  holding the ensemble segmentation probability maps (mean of the yes-voting folds' per-fold
+  sigmoid probability maps) as uint8. Binarize at the display cutoffs (model_250: 0.86 nGA /
+  0.69 LHyperT; model_125: 0.85 nGA / 0.65 LHyperT); values below the cutoff are display-level
+  noise, not absences.
 
 ### VISUALIZATION
-`scripts/visualize.py` renders the localization output for every B-scan whose decoder map meets
-the display cutoff (no GPU, no weights, no annotations required):
+`scripts/visualize.py` renders the localization output for every B-scan whose probability map
+meets the display cutoff (no GPU, no weights, no annotations required):
 
 ```bash
 python scripts/visualize.py --vol /path/to/volume.vol [--variant model_125] \
@@ -147,8 +144,9 @@ display cutoffs and can be overridden. It writes `visualizations/<volume>/`:
 - `<mode>/bscan_<source>_slice_<model>.png` for each qualifying slice, where `<source>` is the
   0-based B-scan index in the input volume, `<model>` is the slice (TIFF page) index, and `<mode>` is `bbox` for the default
   rendering or `heatmap` with `--heatmap`: the B-scan on the left, the localization on the
-  right -- nGA in green, LHyperT in red -- as bounding boxes generated from the thresholded decoder
-  maps (largest connected component at the display cutoff), or score heatmaps in heatmap mode.
+  right -- nGA in green, LHyperT in red -- as bounding boxes generated from the thresholded
+  probability maps (largest connected component at the display cutoff), or score heatmaps in
+  heatmap mode.
   The two modes write to separate subdirectories, so they never overwrite each
   other; `--grid` additionally writes `<mode>/grid.png`, a multi-panel overview in the current
   mode's style.
@@ -169,10 +167,10 @@ Requires `matplotlib` and `scipy`.
 
 ### THRESHOLDS
 Classification uses a majority vote of the per-fold sigmoid probabilities at the standard 0.5
-threshold. The segmentation display cutoffs apply directly to the clipped raw ensemble decoder
-maps and are the sensitivity/specificity crossover points on out-of-fold validation volumes:
-model_250 0.222 nGA / 0.217 LHyperT (pooled across all five held-out folds); model_125 0.219 nGA /
-0.209 LHyperT (held-out fold 0).
+threshold. The segmentation display cutoffs apply to the ensemble probability maps (mean of the
+yes-voting folds' per-fold sigmoid probabilities) and are the sensitivity/specificity crossover
+points on out-of-fold validation volumes: model_250 0.86 nGA / 0.69 LHyperT (pooled across all
+five held-out folds); model_125 0.85 nGA / 0.65 LHyperT (held-out fold 0).
 
 ## **System Configuration**
 Inference runs on a single GPU (tested on an NVIDIA B300 with torch 2.9.0); the 5-fold ensemble

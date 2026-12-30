@@ -16,7 +16,7 @@
     },
     "name": "OCTCube nGA and LHyperT Classification and Lesion Localization",
     "task": "Binary classification (nascent geographic atrophy, nGA; large choroidal signal hypertransmission, LHyperT) and per-class lesion localization in volumetric retinal OCT",
-    "description": "OCTCube ViT-L multitask model, 5-fold cross-validation ensemble, finetuned on the NascentGA dataset for binary classification of nascent geographic atrophy (nGA) and large choroidal signal hypertransmission (LHyperT) in Heidelberg Spectralis OCT volumes, plus per-class lesion localization maps from a linear decoder over encoder patch embeddings. The training-time decoder head was random-initialized and received no optimizer updates; the distributed checkpoints carry per-fold segmentation heads refit after training by ridge least squares on frozen-encoder tokens. The paper evaluated the 5-fold ensemble on the non-overlapping held-out LEAD test cohort. Two checkpoint variants are provided: model_250 (primary; per-slice bilinear preprocessing; checkpoints shipped in this bundle) and model_125 (secondary; monai Resized trilinear whole-volume preprocessing, trained on >=125um-filtered LHyperT labels; checkpoints hosted separately outside large_files.yml). Classification emits two independent binary logits (sigmoid per class, not softmax); the ensemble decision is a majority vote (>=3/5 folds, threshold 0.5). Segmentation maps are localization aids, not pixel-accurate delineations.",
+    "description": "OCTCube ViT-L multitask model, 5-fold cross-validation ensemble, finetuned on the NascentGA dataset for binary classification of nascent geographic atrophy (nGA) and large choroidal signal hypertransmission (LHyperT) in Heidelberg Spectralis OCT volumes, plus per-class lesion localization maps from a linear decoder over encoder patch embeddings. The linear segmentation head was trained per fold by gradient descent (AdamW, cosine schedule) on the frozen encoder's patch tokens against the per-slice lesion annotations (supervised slices only), after encoder finetuning. The paper evaluated the 5-fold ensemble on the non-overlapping held-out LEAD test cohort. Two checkpoint variants are provided: model_250 (primary; per-slice bilinear preprocessing; checkpoints shipped in this bundle) and model_125 (secondary; monai Resized trilinear whole-volume preprocessing, trained on >=125um-filtered LHyperT labels; checkpoints hosted separately outside large_files.yml). Classification emits two independent binary logits (sigmoid per class, not softmax); the ensemble decision is a majority vote (>=3/5 folds, threshold 0.5). Each fold's segmentation decoder logits are converted with sigmoid and the ensemble map is the mean over the yes-voting folds' probability maps. Segmentation maps are localization aids, not pixel-accurate delineations.",
     "authors": "John Strand, Yuka Kihara, Yelena Bagdasarova, Erin E. Gee, Robyn H. Guymer, Aaron Y. Lee, Zhichao Wu",
     "copyright": "Bundle code: Apache-2.0, with portions derived from OCTCube (BSD-2-Clause, see docs/OCTCubeM_LICENSE); model weights: BSD-2-Clause, finetuned from the OCTCube-M base model",
     "data_source": "NascentGA (nGA/LHyperT) training OCT volumes and annotations plus non-overlapping LEAD held-out test cohort data; patient-derived, private, not redistributed",
@@ -29,10 +29,10 @@
         "model_250_classification_pooled_val_AUPRC_nGA": 0.958,
         "model_250_classification_pooled_val_AUC_LHyperT": 0.948,
         "model_250_classification_pooled_val_AUPRC_LHyperT": 0.926,
-        "model_250_localization_slice_AUC_nGA": 0.98,
-        "model_250_localization_slice_AUC_LHyperT": 0.967,
-        "model_125_localization_slice_AUC_nGA": 0.975,
-        "model_125_localization_slice_AUC_LHyperT": 0.964
+        "model_250_localization_slice_AUC_nGA": 0.977,
+        "model_250_localization_slice_AUC_LHyperT": 0.963,
+        "model_125_localization_slice_AUC_nGA": 0.974,
+        "model_125_localization_slice_AUC_LHyperT": 0.959
     },
     "intended_use": "Research use only; patient-derived data. Not a medical device. Not cleared or approved for clinical use. Segmentation maps are localization aids (lesion presence/extent), not pixel-accurate delineations.",
     "references": [
@@ -71,7 +71,7 @@
             },
             "seg_maps": {
                 "type": "tensor",
-                "format": "per-class segmentation decoder outputs (nGA, LHyperT maps; least-squares occupancy fits already on a 0-1 scale, not logits; raw values may fall slightly outside [0,1] before the bundle writer clips them)",
+                "format": "per-class segmentation decoder logits (nGA, LHyperT maps from the trained linear decoder; the bundle applies sigmoid per fold and averages the yes-voting folds' probability maps, clipping only as a safeguard before uint8 conversion)",
                 "num_channels": 2,
                 "spatial_shape": [
                     48,
@@ -80,8 +80,8 @@
                 ],
                 "dtype": "float32",
                 "value_range": [
-                    -2.0,
-                    2.0
+                    -20.0,
+                    20.0
                 ]
             }
         }
@@ -90,14 +90,14 @@
         "classification": "vote threshold 0.5 per fold, ensemble decision = majority >=3/5 per class",
         "segmentation": {
             "model_250": {
-                "nGA": 0.222,
-                "LHyperT": 0.217
+                "nGA": 0.86,
+                "LHyperT": 0.69
             },
             "model_125": {
-                "nGA": 0.219,
-                "LHyperT": 0.209
+                "nGA": 0.85,
+                "LHyperT": 0.65
             },
-            "note": "Cutoffs apply directly to the raw ensemble decoder maps (clipped to [0,1]); they are the sensitivity/specificity crossover points on out-of-fold validation volumes (model_250 pooled across all five held-out folds; model_125 held-out fold 0)."
+            "note": "Cutoffs apply to the ensemble probability maps (mean of the yes-voting folds' per-fold sigmoid probabilities; clipped to [0,1]); they are the sensitivity/specificity crossover points on out-of-fold validation volumes (model_250 pooled across all five held-out folds; model_125 held-out fold 0)."
         }
     }
 }

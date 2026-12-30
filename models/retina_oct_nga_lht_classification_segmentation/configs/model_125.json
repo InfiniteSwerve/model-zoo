@@ -8,8 +8,8 @@
         "_desc_": "per-volume min-max [0,1] -> monai Resized trilinear of the whole volume to (48, 256, 256); returns (1, 48, 256, 256)"
     },
     "display_cutoffs": {
-        "nga": 0.219,
-        "lht": 0.209
+        "nga": 0.85,
+        "lht": 0.65
     },
     "output_dir": "$os.path.join(@bundle_root, 'eval', 'model_125')"
 }

@@ -12,9 +12,9 @@ def run_inference_and_save(out, output_dir, input_vol_path, display_cutoffs):
     (multi-page TIFF, channels = [nga, lht], pages = B-scans, uint8) and the
     classification summary (per-fold probabilities and majority decision per
     class) to ``<output_dir>/<volume>_cls.json``; the same summary is printed to
-    stdout. The segmentation decoder outputs are least-squares occupancy fits
-    already on a 0-1 scale, so they are clipped (not passed through a sigmoid)
-    before uint8 conversion.
+    stdout. The ensemble segmentation maps are already probability maps (each
+    fold's decoder logits passed through sigmoid and averaged over the yes-voting
+    folds), so clipping to [0, 1] is only a safeguard before uint8 conversion.
 
     Args:
         out (dict): Ensemble output dict from ``FoldEnsemble.forward_vol``.

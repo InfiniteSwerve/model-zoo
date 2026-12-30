@@ -26,17 +26,17 @@ class FoldEnsemble(Inferer):
             dict: A top-level ``has_positive`` bool plus, per class (``nga``,
             ``lht``): ``cls_probs`` (list of 5 per-fold sigmoid probabilities),
             ``votes`` (list of 5 bools), ``majority_yes`` (bool),
-            ``ensemble_seg`` ((D, H, W) tensor of averaged decoder outputs, or
-            None when no majority), and ``per_model_seg`` (list of per-fold
-            (D, H, W) decoder-output tensors). ``shape`` records the input's
-            (D, H, W) volume shape.
+            ``ensemble_seg`` ((D, H, W) tensor of mean yes-voter sigmoid
+            probability maps, or None when no majority), and ``per_model_seg``
+            (list of per-fold (D, H, W) sigmoid probability tensors). ``shape``
+            records the input's (D, H, W) volume shape.
         """
-        per_fold_logits, seg_outputs = [], []
+        per_fold_logits, seg_probs = [], []
         for m in self.models:
             m.eval()
             cls_logits, _cls_emb, seg = m(x)
             per_fold_logits.append(cls_logits[0])  # (2,)
-            seg_outputs.append(seg[0])  # (2, D, H, W)
+            seg_probs.append(torch.sigmoid(seg[0]))  # (2, D, H, W) probabilities
 
         out = {"has_positive": False, "shape": tuple(x.shape[-3:])}
         for cls_idx, name in enumerate(CLASS_NAMES):
@@ -47,13 +47,13 @@ class FoldEnsemble(Inferer):
             if majority:
                 out["has_positive"] = True
                 yes_idx = [i for i, v in enumerate(votes) if v]
-                ens_seg = torch.stack([seg_outputs[i][cls_idx] for i in yes_idx]).mean(dim=0)
+                ens_seg = torch.stack([seg_probs[i][cls_idx] for i in yes_idx]).mean(dim=0)
 
             out[name] = {
                 "cls_probs": probs,  # [5] per-fold sigmoid probs
                 "votes": votes,  # [5] bool
                 "majority_yes": majority,
-                "ensemble_seg": ens_seg,  # (D, H, W) averaged decoder outputs, or None
-                "per_model_seg": [s[cls_idx] for s in seg_outputs],
+                "ensemble_seg": ens_seg,  # (D, H, W) mean yes-voter probabilities, or None
+                "per_model_seg": [s[cls_idx] for s in seg_probs],
             }
         return out
