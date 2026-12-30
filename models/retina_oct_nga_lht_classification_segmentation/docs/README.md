@@ -36,8 +36,9 @@ and inference:
 
 Both variants are 5-fold cross-validation ensembles: the classification decision is a majority
 vote (>=3/5 folds, sigmoid threshold 0.5), and for a class with a majority yes vote the
-segmentation output averages the per-fold sigmoid probability maps of the folds that voted
-positive (classes below majority produce an all-zero map).
+segmentation output is the per-pixel lower median of the sigmoid probability maps of the folds
+that voted positive (classes below majority produce an all-zero map). A pixel therefore passes a
+cutoff exactly when a strict majority of those folds passes it.
 
 ## **Data**
 The training dataset was the NascentGA dataset: patient-derived Heidelberg Spectralis OCT
@@ -117,8 +118,8 @@ two variants never overwrite each other's outputs. The run writes two things:
   decision rule is a majority vote: at least 3 of the 5 folds voting positive at threshold 0.5.
 - **Localization maps**: a multi-page TIFF at `eval/<variant>/<volume>_seg.tiff` with two channels
   (`nga`, `lht`) of one page per B-scan -- 96 TIFF pages in total (2 x 48 pages of 256 x 256) --
-  holding the ensemble segmentation probability maps (mean of the yes-voting folds' per-fold
-  sigmoid probability maps) as uint8. Binarize at the display cutoffs (model_250: 0.86 nGA /
+  holding the ensemble segmentation probability maps (per-pixel lower median of the
+  yes-voting folds' sigmoid probability maps) as uint8. Binarize at the display cutoffs (model_250: 0.86 nGA /
   0.69 LHyperT; model_125: 0.85 nGA / 0.65 LHyperT); values below the cutoff are display-level
   noise, not absences.
 
@@ -153,7 +154,7 @@ display cutoffs and can be overridden. It writes `visualizations/<volume>/`:
 - `localization.csv`: the bounding boxes behind the overlays -- one row per class with a detected
   region on a qualifying slice, with `source_bscan` and `model_slice` indices (0-based), pixel
   coordinates, `approx_width_um` (from the scan scale in the .vol header), and `max_score`, the
-  class's max decoder score on that slice. The width is approximate: one decoder token covers 1/16
+  class's max segmentation score on that slice. The width is approximate: one decoder token covers 1/16
   of the scan width, and the box also grows with the score, so do not use it as a lesion measurement.
 - `profile.png`: the per-B-scan segmentation score for both classes with their cutoffs -- the
   B-scans above a cutoff are the ones that get an overlay.
@@ -167,9 +168,9 @@ Requires `matplotlib` and `scipy`.
 
 ### THRESHOLDS
 Classification uses a majority vote of the per-fold sigmoid probabilities at the standard 0.5
-threshold. The segmentation display cutoffs apply to the ensemble probability maps (mean of the
-yes-voting folds' per-fold sigmoid probabilities) and are the sensitivity/specificity crossover
-points on out-of-fold validation volumes: model_250 0.86 nGA / 0.69 LHyperT (pooled across all
+threshold. The segmentation display cutoffs apply to the ensemble probability maps (per-pixel
+lower median of the yes-voting folds' sigmoid probabilities) and are single-fold
+sensitivity/specificity crossover points on out-of-fold validation volumes: model_250 0.86 nGA / 0.69 LHyperT (pooled across all
 five held-out folds); model_125 0.85 nGA / 0.65 LHyperT (held-out fold 0).
 
 ## **System Configuration**

@@ -268,7 +268,7 @@ def main(argv=None):
         )
         ax.axhline(thresholds[c], color=color, linestyle="--", linewidth=0.8)
     ax.set_xlabel("source B-scan (0-based)")
-    ax.set_ylabel("max decoder score")
+    ax.set_ylabel("max segmentation score")
     ax.set_ylim(0, 1)
     ax.set_title("per-B-scan segmentation score (above cutoff = overlay written)")
     ax.legend(fontsize=8)

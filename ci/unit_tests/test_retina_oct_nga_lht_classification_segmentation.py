@@ -19,7 +19,7 @@ fold ensemble is exercised through ``scripts.nga_models.build_fold_models``
 (which loads the large files under ``models/model_250``, downloaded by CI per
 ``large_files.yml``; ``model_125`` is tested too when its separately hosted
 checkpoints are present) and ``ensemble.FoldEnsemble.forward_vol``.
-FoldEnsemble's voting and yes-voter-averaging logic is additionally pinned
+FoldEnsemble's voting and yes-voter seg-combination logic is additionally pinned
 deterministically with stub models.
 
 CPU-only tests cover the checkpoint contract (the remapped fold state dict
@@ -476,7 +476,7 @@ GOLDEN_FOLD_LOGITS = {
 class _StubFold(torch.nn.Module):
     """Minimal stand-in for one fold model with fixed class logits and seg
     decoder logits filled with a per-fold constant, so FoldEnsemble's voting
-    and yes-voter averaging can be checked deterministically."""
+    and yes-voter seg combination can be checked deterministically."""
 
     def __init__(self, nga_prob, lht_prob, fill):
         super().__init__()
@@ -806,7 +806,7 @@ class TestNGALHyperTClassificationBundle(unittest.TestCase):
     def test_build_fold_models_and_fold_ensemble(self):
         """For each checkpoint variant, build_fold_models loads the 5 folds
         (large files) and forward_vol returns 5 per-fold probs, 5 boolean
-        votes and, when a class has the majority, yes-voter-averaged sigmoid
+        votes and, when a class has the majority, yes-voter lower-median sigmoid
         seg probability maps (48, 256, 256) in [0, 1]."""
         variants = [v for v in ("model_250", "model_125") if os.path.isdir(os.path.join(BUNDLE_ROOT, "models", v))]
         self.assertIn("model_250", variants)
@@ -832,10 +832,10 @@ class TestNGALHyperTClassificationBundle(unittest.TestCase):
             del fold_models
             torch.cuda.empty_cache()
 
-    def test_fold_ensemble_voting_and_averaging(self):
+    def test_fold_ensemble_voting_and_seg_median(self):
         """Deterministic FoldEnsemble contract with stub folds: majority is
         >= 3/5 votes, per-fold decoder logits are sigmoid-transformed and the
-        ensemble seg map averages the yes-voting folds' probability maps only,
+        ensemble seg map is the median of the yes-voting folds' maps only,
         and classes without a majority get None."""
         from monai.inferers import Inferer
 
@@ -852,9 +852,21 @@ class TestNGALHyperTClassificationBundle(unittest.TestCase):
         self.assertFalse(out["lht"]["majority_yes"])
         self.assertEqual(len(out["nga"]["cls_probs"]), 5)
         self.assertEqual(tuple(out["nga"]["ensemble_seg"].shape), (48, 256, 256))
-        expected = torch.sigmoid(torch.tensor([1.0, 2.0, 3.0])).mean().item()
+        expected = torch.sigmoid(torch.tensor(2.0)).item()
         self.assertAlmostEqual(out["nga"]["ensemble_seg"][0, 0, 0].item(), expected, places=5)
         self.assertIsNone(out["lht"]["ensemble_seg"])
+
+    def test_ensemble_seg_is_a_majority_vote_at_the_cutoff(self):
+        """A pixel passes a display cutoff exactly when a strict majority of the
+        yes-voting folds passes it, so one dissenting fold cannot veto it."""
+        for voters in (3, 4, 5):
+            for confident in range(voters + 1):
+                # the no-voting folds are confident, and must not count
+                fills = [5.0] * confident + [-5.0] * (voters - confident) + [5.0] * (5 - voters)
+                models = [_StubFold(0.9 if i < voters else 0.1, 0.1, fill) for i, fill in enumerate(fills)]
+                seg = FoldEnsemble(models).forward_vol(torch.rand(VOLUME_SHAPE))["nga"]["ensemble_seg"]
+                for cutoff in (0.86, 0.69, 0.85, 0.65):
+                    self.assertEqual(bool((seg > cutoff).all()), confident > voters / 2, (voters, confident))
 
     def test_fold_ensemble_no_majority(self):
         """With no class reaching 3/5 yes votes, has_positive is False and
