@@ -1,22 +1,34 @@
 import argparse
 import csv
+import json
 import os
 
 import matplotlib
 
 matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
-import numpy as np  # noqa: E402
-import tifffile  # noqa: E402
-from scipy import ndimage  # noqa: E402
+import matplotlib.pyplot as plt
+import numpy as np
+import tifffile
+from scipy import ndimage
 
-VARIANT_CUTOFFS = {
-    "model_250": {"nga": 0.222, "lht": 0.217},
-    "model_125": {"nga": 0.219, "lht": 0.209},
-}
+VARIANT_CONFIGS = {"model_250": "inference.json", "model_125": "model_125.json"}
 CLASS_NAMES = ("nga", "lht")
 CLASS_COLORS = ("lime", "red")
 BUNDLE_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def load_display_cutoffs(bundle_root, variant):
+    """Read a variant's display cutoffs from the inference config that defines them.
+
+    Args:
+        bundle_root (str): Bundle directory containing ``configs/``.
+        variant (str): "model_250" or "model_125".
+
+    Returns:
+        dict: Per-class cutoffs, ``{"nga": float, "lht": float}``.
+    """
+    with open(os.path.join(bundle_root, "configs", VARIANT_CONFIGS[variant])) as f:
+        return json.load(f)["display_cutoffs"]
 
 
 def largest_component_bbox(mask):
@@ -78,14 +90,19 @@ def render_slice(ax, bscan, class_probs, thresholds, args, overlay=True, boxes=N
                 ax.add_patch(
                     plt.Rectangle((x0, y0), x1 - x0 + 1, y1 - y0 + 1, fill=False, edgecolor=color, linewidth=1.6)
                 )
-                title_bits.append(f"{name} {(x1 - x0 + 1) * args.um_per_px:.0f} um")
+                title_bits.append(f"{name} ~{(x1 - x0 + 1) * args.um_per_px:.0f} um")
     if title_bits:
         ax.set_title(", ".join(title_bits), fontsize=9)
     ax.set_xticks([])
     ax.set_yticks([])
 
 
-def main():
+def main(argv=None):
+    """Render the overlays, CSV and profile for one volume.
+
+    Args:
+        argv (list): Command-line arguments; sys.argv is used when None.
+    """
     ap = argparse.ArgumentParser(description="Render the bundle's localization output overlays for one volume.")
     ap.add_argument("--vol", required=True, help="input .vol used for inference")
     ap.add_argument(
@@ -95,7 +112,9 @@ def main():
         "(default: the bundle directory containing this script)",
     )
     ap.add_argument(
-        "--tiff", default=None, help="ensemble seg TIFF (default: <bundle_root>/eval/<variant>/<vol-stem>_seg.tiff)"
+        "--tiff",
+        default=None,
+        help="ensemble seg TIFF, relative to the current directory (default: <bundle_root>/eval/<variant>/<vol-stem>_seg.tiff)",
     )
     ap.add_argument(
         "--variant",
@@ -121,19 +140,19 @@ def main():
         "--threshold-nga",
         type=float,
         default=None,
-        help="display cutoff for nGA overlays (default follows --variant: 0.222 for model_250, 0.219 for model_125)",
+        help="display cutoff for nGA overlays (default: the --variant config's display_cutoffs)",
     )
     ap.add_argument(
         "--threshold-lht",
         type=float,
         default=None,
-        help="display cutoff for LHyperT overlays (default follows --variant: 0.217 for model_250, 0.209 for model_125)",
+        help="display cutoff for LHyperT overlays (default: the --variant config's display_cutoffs)",
     )
     ap.add_argument("--heatmap", action="store_true", help="render score heatmaps instead of bounding boxes")
     ap.add_argument("--no-bbox", action="store_true", help="hide the bounding boxes in bbox mode")
     ap.add_argument("--grid", action="store_true", help="also render one multi-panel overview figure")
     ap.add_argument("--slices", type=int, default=4, help="panels in the overview figure (default 4)")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     bundle_root = os.path.abspath(args.bundle_root)
     if __package__ in (None, ""):
@@ -144,13 +163,10 @@ def main():
     from scripts import nga_preprocess
 
     stem = os.path.splitext(os.path.basename(args.vol))[0]
-    if args.tiff:
-        tiff = args.tiff if os.path.isabs(args.tiff) else os.path.join(bundle_root, args.tiff)
-    else:
-        tiff = os.path.join(bundle_root, "eval", args.variant, f"{stem}_seg.tiff")
+    tiff = args.tiff or os.path.join(bundle_root, "eval", args.variant, f"{stem}_seg.tiff")
     probs = tifffile.imread(tiff).astype(np.float32) / 255.0  # (2, D, H, W)
     assert probs.shape[0] == 2, f"expected 2 channels [nga, lht], got {probs.shape}"
-    cutoffs = VARIANT_CUTOFFS[args.variant]
+    cutoffs = load_display_cutoffs(bundle_root, args.variant)
     threshold_nga = cutoffs["nga"] if args.threshold_nga is None else args.threshold_nga
     threshold_lht = cutoffs["lht"] if args.threshold_lht is None else args.threshold_lht
     thresholds = (threshold_nga, threshold_lht)
@@ -170,7 +186,11 @@ def main():
     args.um_per_px = um_per_px
 
     meets = masks[0].reshape(masks[0].shape[0], -1).any(axis=1) | masks[1].reshape(masks[1].shape[0], -1).any(axis=1)
-    qualifying = np.where(meets)[0]
+    # Model slices are not source B-scans: map them back, and skip padding.
+    source, interpolated, padded = (
+        t.numpy() for t in nga_preprocess.source_bscans(volume.shape[0], probs.shape[1], preprocess)
+    )
+    qualifying = np.where(meets & ~padded)[0]
 
     out_dir = args.out or os.path.join(bundle_root, "visualizations")
     vol_dir = os.path.join(out_dir, stem)
@@ -188,6 +208,8 @@ def main():
                 csv_rows.append(
                     [
                         stem,
+                        int(source[sl]),
+                        bool(interpolated[sl]),
                         int(sl),
                         name,
                         x0,
@@ -195,19 +217,19 @@ def main():
                         y0,
                         y1,
                         x1 - x0 + 1,
-                        round((x1 - x0 + 1) * args.um_per_px, 1),
+                        round((x1 - x0 + 1) * args.um_per_px),
                         round(float(probs[c][sl].max()), 4),
                     ]
                 )
         boxes_by_slice[sl] = slice_boxes
         fig, axes = plt.subplots(1, 2, figsize=(9.6, 4.8))
         render_slice(axes[0], bscans[sl], (probs[0][sl], probs[1][sl]), thresholds, args, overlay=False)
-        axes[0].set_title("B-scan", fontsize=9)
+        axes[0].set_title(f"B-scan {source[sl]}", fontsize=9)
         render_slice(axes[1], bscans[sl], (probs[0][sl], probs[1][sl]), thresholds, args, boxes=slice_boxes)
         width_title = axes[1].get_title()
         axes[1].set_title("localization" + (", " + width_title if width_title else ""), fontsize=9)
         fig.tight_layout()
-        out_png = os.path.join(mode_dir, f"bscan_{sl:02d}.png")
+        out_png = os.path.join(mode_dir, f"bscan_{source[sl]:03d}_slice_{sl:02d}.png")
         fig.savefig(out_png, dpi=110)
         plt.close(fig)
     print(f"{len(qualifying)} B-scans meet the threshold; overlays in {mode_dir}")
@@ -216,26 +238,39 @@ def main():
     with open(csv_path, "w", newline="") as f:
         writer = csv.writer(f)
         writer.writerow(
-            ["volume", "bscan", "class", "x0_px", "x1_px", "y0_px", "y1_px", "width_px", "width_um", "max_prob"]
+            [
+                "volume",
+                "source_bscan",
+                "interpolated",
+                "model_slice",
+                "class",
+                "x0_px",
+                "x1_px",
+                "y0_px",
+                "y1_px",
+                "width_px",
+                "approx_width_um",
+                "max_score",
+            ]
         )
         writer.writerows(csv_rows)
     print(f"{len(csv_rows)} bounding boxes written to {csv_path}")
 
-    # per-B-scan confidence profile for both classes
+    # per-B-scan score profile for both classes
     fig, ax = plt.subplots(figsize=(7.0, 3.6))
     for c, name in enumerate(CLASS_NAMES):
         color = "limegreen" if c == 0 else "red"
         ax.plot(
-            np.arange(probs.shape[1]),
-            probs[c].max(axis=(1, 2)),
+            source[~padded],
+            probs[c][~padded].max(axis=(1, 2)),
             color=color,
             label=f"{name} (cutoff {thresholds[c]:.2f})",
         )
         ax.axhline(thresholds[c], color=color, linestyle="--", linewidth=0.8)
-    ax.set_xlabel("B-scan")
-    ax.set_ylabel("max prob")
+    ax.set_xlabel("source B-scan (0-based)")
+    ax.set_ylabel("max decoder score")
     ax.set_ylim(0, 1)
-    ax.set_title("per-B-scan segmentation confidence (above cutoff = overlay written)")
+    ax.set_title("per-B-scan segmentation score (above cutoff = overlay written)")
     ax.legend(fontsize=8)
     fig.tight_layout()
     fig.savefig(os.path.join(vol_dir, "profile.png"), dpi=110)
@@ -243,15 +278,13 @@ def main():
     print(f"profile saved to {os.path.join(vol_dir, 'profile.png')}")
 
     if args.grid:
-        above = np.where(meets)[0]
-        if len(above):
-            picks = np.unique(np.linspace(above[0], above[-1], min(args.slices, len(above))).astype(int))
-        else:
-            picks = []
+        # evenly spaced over the qualifying slices themselves, so every panel has a detection
+        picks = qualifying[np.linspace(0, len(qualifying) - 1, min(args.slices, len(qualifying))).astype(int)]
         fig, axes = plt.subplots(1, max(len(picks), 1), figsize=(4.0 * max(len(picks), 1), 4.2))
         axes = np.atleast_1d(axes)
         for ax, sl in zip(axes, picks):
-            render_slice(ax, bscans[sl], (probs[0][sl], probs[1][sl]), thresholds, args, boxes=boxes_by_slice.get(sl))
+            render_slice(ax, bscans[sl], (probs[0][sl], probs[1][sl]), thresholds, args, boxes=boxes_by_slice[sl])
+            ax.set_xlabel(f"B-scan {source[sl]}", fontsize=9)
         fig.tight_layout()
         grid_png = os.path.join(mode_dir, "grid.png")
         fig.savefig(grid_png, dpi=110)
