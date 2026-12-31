@@ -186,9 +186,8 @@ lesions but overestimate horizontal extent relative to the bounding-box annotati
 display cutoffs were derived on internal validation data only.
 
 ## **License**
-The bundle code is Apache-2.0 (`LICENSE`), with portions derived from OCTCube-M under BSD-2-Clause.
-The model weights are finetuned from OCTCube-M and are distributed under BSD-2-Clause
-(`docs/OCTCubeM_LICENSE`). The training and test data are not distributed.
+The bundle code and model weights are distributed under the BSD 2-Clause License (`LICENSE`), which
+includes the notices of the works they derive from. The training and test data are not distributed.
 
 ## **Citation Info**
 ```
