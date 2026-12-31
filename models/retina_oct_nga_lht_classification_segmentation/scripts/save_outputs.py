@@ -13,8 +13,8 @@ def run_inference_and_save(out, output_dir, input_vol_path, display_cutoffs):
     classification summary (per-fold probabilities and majority decision per
     class) to ``<output_dir>/<volume>_cls.json``; the same summary is printed to
     stdout. The ensemble segmentation maps are already probability maps (each
-    fold's decoder logits passed through sigmoid and averaged over the yes-voting
-    folds), so clipping to [0, 1] is only a safeguard before uint8 conversion.
+    fold's decoder logits passed through sigmoid and combined by a per-pixel lower
+    median over the yes-voting folds), so clipping to [0, 1] is only a safeguard before uint8 conversion.
 
     Args:
         out (dict): Ensemble output dict from ``FoldEnsemble.forward_vol``.

@@ -16,7 +16,7 @@
     },
     "name": "OCTCube nGA and LHyperT Classification and Lesion Localization",
     "task": "Binary classification (nascent geographic atrophy, nGA; large choroidal signal hypertransmission, LHyperT) and per-class lesion localization in volumetric retinal OCT",
-    "description": "OCTCube ViT-L multitask model, 5-fold cross-validation ensemble, finetuned on the NascentGA dataset for binary classification of nascent geographic atrophy (nGA) and large choroidal signal hypertransmission (LHyperT) in Heidelberg Spectralis OCT volumes, plus per-class lesion localization maps from a linear decoder over encoder patch embeddings. The linear segmentation head was trained per fold by gradient descent (AdamW, cosine schedule) on the frozen encoder's patch tokens against the per-slice lesion annotations (supervised slices only), after encoder finetuning. The paper evaluated the 5-fold ensemble on the non-overlapping held-out LEAD test cohort. Two checkpoint variants are provided: model_250 (primary; per-slice bilinear preprocessing; checkpoints shipped in this bundle) and model_125 (secondary; monai Resized trilinear whole-volume preprocessing, trained on >=125um-filtered LHyperT labels; checkpoints hosted separately outside large_files.yml). Classification emits two independent binary logits (sigmoid per class, not softmax); the ensemble decision is a majority vote (>=3/5 folds, threshold 0.5). Each fold's segmentation decoder logits are converted with sigmoid and the ensemble map is the mean over the yes-voting folds' probability maps. Segmentation maps are localization aids, not pixel-accurate delineations.",
+    "description": "OCTCube ViT-L multitask model, 5-fold cross-validation ensemble, finetuned on the NascentGA dataset for binary classification of nascent geographic atrophy (nGA) and large choroidal signal hypertransmission (LHyperT) in Heidelberg Spectralis OCT volumes, plus per-class lesion localization maps from a linear decoder over encoder patch embeddings. The linear segmentation head was trained per fold by gradient descent (AdamW, cosine schedule) on the frozen encoder's patch tokens against the per-slice lesion annotations (supervised slices only), after encoder finetuning. The paper evaluated the 5-fold ensemble on the non-overlapping held-out LEAD test cohort. Two checkpoint variants are provided: model_250 (primary; per-slice bilinear preprocessing; checkpoints shipped in this bundle) and model_125 (secondary; monai Resized trilinear whole-volume preprocessing, trained on >=125um-filtered LHyperT labels; checkpoints hosted separately outside large_files.yml). Classification emits two independent binary logits (sigmoid per class, not softmax); the ensemble decision is a majority vote (>=3/5 folds, threshold 0.5). Each fold's segmentation decoder logits are converted with sigmoid and the ensemble map is the per-pixel lower median over the yes-voting folds' probability maps. Segmentation maps are localization aids, not pixel-accurate delineations.",
     "authors": "John Strand, Yuka Kihara, Yelena Bagdasarova, Erin E. Gee, Robyn H. Guymer, Aaron Y. Lee, Zhichao Wu",
     "copyright": "Bundle code: Apache-2.0, with portions derived from OCTCube (BSD-2-Clause, see docs/OCTCubeM_LICENSE); model weights: BSD-2-Clause, finetuned from the OCTCube-M base model",
     "data_source": "NascentGA (nGA/LHyperT) training OCT volumes and annotations plus non-overlapping LEAD held-out test cohort data; patient-derived, private, not redistributed",
@@ -71,7 +71,7 @@
             },
             "seg_maps": {
                 "type": "tensor",
-                "format": "per-class segmentation decoder logits (nGA, LHyperT maps from the trained linear decoder; the bundle applies sigmoid per fold and averages the yes-voting folds' probability maps, clipping only as a safeguard before uint8 conversion)",
+                "format": "per-class segmentation decoder logits (nGA, LHyperT maps from the trained linear decoder; the bundle applies sigmoid per fold and takes the per-pixel lower median of the yes-voting folds' probability maps, clipping only as a safeguard before uint8 conversion)",
                 "num_channels": 2,
                 "spatial_shape": [
                     48,
@@ -97,7 +97,7 @@
                 "nGA": 0.85,
                 "LHyperT": 0.65
             },
-            "note": "Cutoffs apply to the ensemble probability maps (mean of the yes-voting folds' per-fold sigmoid probabilities; clipped to [0,1]); they are the sensitivity/specificity crossover points on out-of-fold validation volumes (model_250 pooled across all five held-out folds; model_125 held-out fold 0)."
+            "note": "Cutoffs apply to the ensemble probability maps (per-pixel lower median of the yes-voting folds' sigmoid probabilities), so a pixel passes when a strict majority of those folds passes; they are single-fold sensitivity/specificity crossover points on out-of-fold validation volumes (model_250 pooled across all five held-out folds; model_125 held-out fold 0)."
         }
     }
 }
