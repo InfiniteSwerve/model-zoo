@@ -1,9 +1,8 @@
 # Copyright (c) 2026 Jack Strand.
 # Portions of this file are derived from OCTCube, Copyright (c) 2012-2024
-# Zixuan Liu, Hanwen Xu, Addie Woicik, et al., and remain under the BSD
-# 2-Clause license found in the OCTCubeM_LICENSE file in this bundle's
-# docs/ directory. The remainder is licensed under the Apache-2.0 license
-# found in the LICENSE file at the bundle root.
+# Zixuan Liu, Hanwen Xu, Addie Woicik, et al.
+# Licensed under the BSD 2-Clause license found in the LICENSE file at the
+# bundle root.
 """Video ViT encoder for the bundle: OCTCube-style architecture on timm blocks.
 
 A standard video Vision Transformer: a strided 3D patch embedding, separate
